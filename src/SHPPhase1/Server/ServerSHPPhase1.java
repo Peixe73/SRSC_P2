@@ -11,11 +11,14 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Scanner;
 
+import SHPPhase1.Server.UserDatabase.User;
+
 public class ServerSHPPhase1 {
 	
-	public ServerSHPPhase1(ServerSocket serverSocket) {
+	public ServerSHPPhase1(int tcpPort) {
 		try {
         // Step 1: Accept a TCP connection
+		ServerSocket serverSocket = new ServerSocket(tcpPort);
         Socket clientSocket = serverSocket.accept();
         DataInputStream in = new DataInputStream(clientSocket.getInputStream());
         DataOutputStream out = new DataOutputStream(clientSocket.getOutputStream());
@@ -25,11 +28,15 @@ public class ServerSHPPhase1 {
         System.out.println("Received userID: " + userID);
 
         // Validate userID against database
-        UserDatabase userDB = new UserDatabase("userdatabase.txt");
+        UserDatabase userDB = new UserDatabase("SHPPhase1/Server/userdatabase.txt");
         User user = userDB.getUser(userID);
         if (user == null) {
-            out.writeUTF("Invalid userID");
-            return false;
+            //out.writeUTF("Invalid userID");
+			System.out.println("Invalid userID: " + userID);
+        }
+		else {
+            //out.writeUTF("Valid userID: " + userID);
+			System.out.println("Valid userID: " + userID);
         }
 
         // Step 3: Send Message 2 (Server Nonces)
@@ -39,9 +46,10 @@ public class ServerSHPPhase1 {
         out.write(Nonce1);
         out.write(Nonce2);
         out.write(Nonce3);
+		out.flush();
 
         // Step 4: Process Message 3
-        byte[] encryptedData = in.readNBytes(256); // Adjust size as needed
+        byte[] encryptedData = in.readAllBytes(); // Adjust size as needed
         // Decrypt and verify data using server cryptographic parameters
         // TODO: Validate PBE, ECDSA, and HMAC here
 
@@ -56,12 +64,10 @@ public class ServerSHPPhase1 {
         // TODO: Validate acknowledgment
 
         System.out.println("Handshake completed successfully.");
-        return true;
 
-    } catch (Exception e) {
-        e.printStackTrace();
-        return false;
-    }
+    	} catch (Exception e) {
+        	e.printStackTrace();
+    	}
 	}
 
 	private Map<String, String> getConfig() {
@@ -83,4 +89,6 @@ public class ServerSHPPhase1 {
 		}
 		return config;
 	}
+
+	private 
 }

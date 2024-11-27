@@ -10,9 +10,9 @@ public class UserDatabase {
 
 	private List<User> users;
 
-	public UserDatabase(String filename) {
+	public UserDatabase() {
 		try {
-			users = readUserDatabase(filename);
+			users = readUserDatabase("SHPPhase1/Server/userdatabase.txt");
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
@@ -23,11 +23,11 @@ public class UserDatabase {
 	}
 
     // User class to store each user entry
-    static class User {
-        String userId;
-        String hashedPassword;
-        String salt;
-        String publicKey;
+    public static class User {
+        private String userId;
+        private String hashedPassword;
+        private String salt;
+        private String publicKey;
 
         User(String userId, String hashedPassword, String salt, String publicKey) {
             this.userId = userId;
@@ -44,6 +44,14 @@ public class UserDatabase {
                     ", salt='" + salt + '\'' +
                     ", publicKey='" + publicKey + '\'' +
                     '}';
+        }
+
+        public String getPassword(){
+            return hashedPassword;
+        }
+
+        public String getSalt(){
+            return salt;
         }
     }
 

@@ -1,0 +1,13 @@
+// SRSC 1718
+
+Correr simplesmente ...
+
+UDP/IPmulticast Multicast Sender:
+--------------------------------
+java -Djava.net.preferIPv4Stack=true MulticastSender <multicast-address> <port> <time-interval-seconds>
+java MulticastSender 224.0.0.0 8080 10
+
+UDP/IPmulticast Multicast Receiver:
+-----------------------------------
+java -Djava.net.preferIPv4Stack=true MulticastReceiver <multicast-address> <port>
+java MulticastReceiver 224.0.0.0 8080 

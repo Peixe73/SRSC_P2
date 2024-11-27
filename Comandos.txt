@@ -1,0 +1,22 @@
+#Compilar na src
+javac -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" SecureTransmission/Utils.java SecureTransmission/DSTPMulticastSocket.java SecureTransmission/DSTPSocket.java StreamingService/hjStreamServer/hjStreamServer.java StreamingService/hjUDPproxy/hjUDPproxy.java TestMulticast/MulticastReceiver.java TestMulticast/MulticastSender.java TFTP/TFTPClient/src/TFTPclientRRQ.java TFTP/TFTPClient/src/TFTPclientWRQ.java TFTP/TFTPClient/src/CheckSum.java TFTP/TFTPClient/src/TFTPpacket.java TFTP/TFTPClient/src/TFTPClient.java TFTP/TFTPServer/src/TFTPServer.java TFTP/TFTPServer/src/TFTPserverRRQ.java TFTP/TFTPServer/src/TFTPserverWRQ.java TFTP/TFTPServer/src/CheckSum.java TFTP/TFTPServer/src/TFTPpacket.java
+
+#TestMulticast tem de ser na src
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TestMulticast.MulticastReceiver 224.0.0.1 10000
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TestMulticast/MulticastSender 224.0.0.1 10000 10   
+
+#StreamingService tem de ser na src
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjStreamServer/hjStreamServer .\StreamingService\hjStreamServer\movies\monsters.dat 224.2.2.2 9000 -1
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjStreamServer/hjStreamServer .\StreamingService\hjStreamServer\movies\monsters.dat 127.0.0.1 10000 -1
+
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjUDPProxy/hjUDPproxy.java 224.2.2.2:9000  127.0.0.1:8888
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjUDPProxy/hjUDPproxy.java 127.0.0.1:10000 127.0.0.1:8888
+
+#TFTP tem de ser no sitio da classe
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient 127.0.0.1 R PinguSmall.png
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient 127.0.0.1 R server1.jpg
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient 127.0.0.1 R server2.txt netascii
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient 127.0.0.1 W client1.jpg
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient 127.0.0.1 W client2.pdf
+
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPServer.src.TFTPServer

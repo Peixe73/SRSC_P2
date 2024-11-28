@@ -7,6 +7,7 @@ import java.io.FileReader;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
@@ -18,7 +19,9 @@ import java.security.spec.KeySpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 
+import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
+import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
@@ -37,39 +40,26 @@ import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.io.PrintWriter;
-import java.net.Socket;
-import java.nio.ByteBuffer;
-import java.security.MessageDigest;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.SecureRandom;
-import java.security.Signature;
 
-import javax.crypto.Cipher;
-import javax.crypto.Mac;
-import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.IvParameterSpec;
-import javax.crypto.spec.PBEKeySpec;
-import javax.crypto.spec.SecretKeySpec;
+import java.security.MessageDigest;
+
+
 
 public class ClientSHPPhase1 {
     private String serverHost = "127.0.0.1";
     private int tcpPort = 12345;
     private Map<String, String> keyDetails;
     private Map<String, String> serverPublicDetails;
-    private int headerSize;
+    private int headerSize = 64;
+    private int msgType3Size = 0;
+    private int nonceSize = 16;
 
-	public ClientSHPPhase1(String userID, String fileName, int udp_port) {
+    public ClientSHPPhase1(String userID, String fileName, int udp_port) throws Exception {
         
         this.keyDetails = readKeyDetails("ClientEECKeyPair.sec");
         this.serverPublicDetails = readKeyDetails("ServerRRCPubKey.txt");
 
-		// Step 1: Connect to the server
+        // Step 1: Connect to the server
         Socket serverSocket = new Socket(serverHost, tcpPort);
         DataInputStream in = new DataInputStream(serverSocket.getInputStream());
         DataOutputStream out = new DataOutputStream(serverSocket.getOutputStream());
@@ -80,11 +70,13 @@ public class ClientSHPPhase1 {
         out.writeUTF(userID);
 
         // Step 3: Process Message 2 (Receive Nonces)
-        byte[] nonce1 = in.readNBytes(16);
-        byte[] nonce2 = in.readNBytes(16);
-        byte[] nonce3 = in.readNBytes(16);
+        byte[] nonce1 = in.readNBytes(nonceSize);
+        byte[] nonce2 = in.readNBytes(nonceSize);
+        byte[] nonce3 = in.readNBytes(nonceSize);
 
         byte[] nonce4 = createNonce();
+
+        this.msgType3Size = 0;
 
         // Step 4: Send Message 3 (PBE, Signature, HMAC)
         User u = db.getUser(userID);
@@ -96,13 +88,16 @@ public class ClientSHPPhase1 {
         byte[] PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes());
 
         byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey);
-        byte[] encryptedPasswordHeader = createByteArray("encryptedPassword", encryptedPassword.length);
+        byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
+        this.msgType3Size += encryptedPassword.length; 
 
         byte[] signature = sign(msg, privateKey);
-        byte[] signatureHeader = createByteArray("signature", signature.length);
+        byte[] signatureHeader = createHeader("signature", signature.length);
+        this.msgType3Size += signature.length;
 
         byte[] hmac = computeHMAC(msg, PBEHkey);
-        byte[] hmacHeader = createByteArray("hmac", hmac.length);
+        byte[] hmacHeader = createHeader("hmac", hmac.length);
+        this.msgType3Size += hmac.length;
 
         out.write(encryptedPasswordHeader);
         out.write(encryptedPassword);
@@ -124,16 +119,34 @@ public class ClientSHPPhase1 {
         byte[] hmac4 = in.readNBytes(nbrBytesToRead(hmac4Header));
 
 
-        byte[] config = decryptWithPrivateKey(encryptedConfig, keyDetails.get("PrivateKey"));
-        if (!verifySignature(config, serverPublicDetails.get("PublicKey"))) {
+        byte[] pubKeyDecrypted = decryptWithPrivateKey(pubKeyClient, privateKey);
+        PublicKey publicKey = getPublicKey(serverPublicDetails.get("PublicKey"));
+
+        Map<String, byte[]> payloadType4 = getMsgType4Payload(msgType3Size, pubKeyDecrypted);
+
+        if (!verify(pubKeyDecrypted, digitalSigServer, publicKey)) {
             throw new SecurityException("Server signature verification failed.");
         }
+
+        String msgInHmac = getMsgInHmac4(fileName, nonce4, payloadType4.get("config"));
+
+        if (!validateHMAC(PBEHkey, msgInHmac.getBytes(), hmac4)) {
+            throw new SecurityException("Hmac verification failed.");
+        }
+
+    }
+
+    private String getMsgInHmac4(String filename, byte[] nonce, byte[] config){
+        byte[] noncePlus1 = incrementNonce(nonce);
+
+        return filename + ":" + Base64.getEncoder().encodeToString(noncePlus1) + ":" + config.toString();
     }
 
 
-    private byte[] decryptWithPrivateKey(byte[] encryptedConfig, String string) {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'decryptWithPrivateKey'");
+    private byte[] decryptWithPrivateKey(byte[] encryptedMessage, PrivateKey privateKey) throws Exception {
+        Cipher cipher = Cipher.getInstance("ECIES");
+        cipher.init(Cipher.DECRYPT_MODE, privateKey);
+        return cipher.doFinal(encryptedMessage);
     }
 
     private static byte[] sign(String data, PrivateKey privateKey) throws Exception {
@@ -143,10 +156,10 @@ public class ClientSHPPhase1 {
         return Base64.getEncoder().encode(signature.sign());
     }
 
-    private static boolean verify(String data, String signature, PublicKey publicKey) throws Exception {
+    private static boolean verify(byte[] decryptedMsg, byte[] signature, PublicKey publicKey) throws Exception {
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initVerify(publicKey);
-        sig.update(data.getBytes());
+        sig.update(decryptedMsg);
         return sig.verify(Base64.getDecoder().decode(signature));
     }
 	
@@ -176,6 +189,53 @@ public class ClientSHPPhase1 {
         return new String(plaintext);
     }
 
+    private byte[] computeHMAC(String msg, byte[] key) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        SecretKeySpec secretKeySpec = new SecretKeySpec(key, "HmacSHA256");
+        mac.init(secretKeySpec);
+        byte[] hmac = mac.doFinal(msg.getBytes());
+        return Base64.getEncoder().encode(hmac);
+    }
+
+    public static boolean validateHMAC(byte[] key, byte[] message, byte[] receivedHMAC) throws Exception {
+        SecretKeySpec keySpec = new SecretKeySpec(key, "HmacSHA256");
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(keySpec);
+        byte[] computedHMAC = mac.doFinal(message);
+
+        System.out.println("computedHmac = " + computedHMAC);
+        System.out.println("receivedHmac = " + receivedHMAC);
+
+        return MessageDigest.isEqual(computedHMAC, receivedHMAC);
+    }
+
+    private Map<String, byte[]> getMsgType4Payload(int msgType3Size, byte[] decryptedMsg){
+        Map<String, byte[]> map = new HashMap<>();
+        int srcPos = 0;
+
+        byte[] msgType3 = new byte[msgType3Size];
+        System.arraycopy(decryptedMsg, srcPos, msgType3, 0, msgType3Size);
+        map.put("msgType3", msgType3);
+        srcPos += msgType3Size;        
+
+        byte[] nonce4 = new byte[nonceSize];
+        System.arraycopy(decryptedMsg, srcPos, nonce4, 0, nonceSize);
+        map.put("nonce4", nonce4);
+        srcPos+= nonceSize;
+
+        byte[] nonce5 = new byte[nonceSize];
+        System.arraycopy(decryptedMsg, srcPos, nonce5, 0, nonceSize);
+        map.put("nonce5", nonce5);
+        srcPos += nonceSize;
+
+        int configLen = decryptedMsg.length - srcPos;
+        byte[] config = new byte[configLen];
+        System.arraycopy(decryptedMsg, srcPos, config, 0, configLen);
+        map.put("config", config);
+
+        return map;
+    }
+
     	// Helper method to convert int to byte array
 	private byte[] intToByteArray(int value) {
 		return new byte[] {
@@ -192,18 +252,18 @@ public class ClientSHPPhase1 {
 	}
 
     private byte[] createNonce(){
-        return SecureRandom.getSeed(16);
+        return SecureRandom.getSeed(nonceSize);
     }
 
     private String createMsg(String fileName, String userID, byte[] nonce1, byte[] nonce2, int udp_port) {
         return fileName + ":" + userID + ":" + Base64.getEncoder().encodeToString(nonce1) + ":" + Base64.getEncoder().encodeToString(nonce2) + ":" + Integer.toString(udp_port);
     }
 
-    public int generateCounter() {
+    private int generateCounter() {
         return new SecureRandom().nextInt(Integer.MAX_VALUE);
     }
 
-    public byte[] generateNonce() {
+    private byte[] generateNonce() {
         byte[] nonce = new byte[16];
         new SecureRandom().nextBytes(nonce);
         return nonce;
@@ -229,14 +289,6 @@ public class ClientSHPPhase1 {
         return keyFactory.generatePrivate(keySpec);
     }
 
-    private byte[] computeHMAC(String msg, byte[] key) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        SecretKeySpec secretKeySpec = new SecretKeySpec(key, "HmacSHA256");
-        mac.init(secretKeySpec);
-        byte[] hmac = mac.doFinal(msg.getBytes());
-        return Base64.getEncoder().encode(hmac);
-    }
-
     private Map<String, String> readKeyDetails(String filePath) {
         Map<String, String> keyDetails = new HashMap<>();
         try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
@@ -254,30 +306,30 @@ public class ClientSHPPhase1 {
         return keyDetails;
     }
 
-    private byte[] createByteArray(String str, int len) {
+    private byte[] createHeader(String str, int len) {
         // Ensure the string fits in 32 bytes
         byte[] stringBytes = str.getBytes(StandardCharsets.UTF_8);
-        if (stringBytes.length > 32) {
+        if (stringBytes.length > headerSize/2) {
             throw new IllegalArgumentException("String is too long to fit in 32 bytes");
         }
 
         // Create a byte array of length 64
-        byte[] result = new byte[64];
+        byte[] result = new byte[headerSize];
 
         // Copy the string bytes into the first 32 bytes
         System.arraycopy(stringBytes, 0, result, 0, stringBytes.length);
 
         // Convert the integer to 4 bytes and put it in the second half
         byte[] intBytes = intToByteArray(len);
-        System.arraycopy(intBytes, 0, result, 32, intBytes.length);
+        System.arraycopy(intBytes, 0, result, headerSize/2, intBytes.length);
 
         // The remaining bytes in both sections will be 0-filled by default
         return result;
     }
 
     private int nbrBytesToRead(byte[] header){
-        byte[] intBytes = new byte[32];
-        System.arraycopy(header, 32, intBytes, 0, intBytes.length);
+        byte[] intBytes = new byte[headerSize/2];
+        System.arraycopy(header, headerSize/2, intBytes, 0, intBytes.length);
 
         return byteArrayToInt(intBytes);
     }
@@ -285,8 +337,6 @@ public class ClientSHPPhase1 {
 }
 
 /*
-
-
 	public static byte[] generateMessageType3(
             String request, String userID, byte[] nonce3Plus1, byte[] nonce4, int udpPort,
             String password, PrivateKey clientPrivateKey, SecretKey hmacKey) throws Exception {

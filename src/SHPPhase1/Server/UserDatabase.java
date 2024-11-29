@@ -17,9 +17,11 @@ public class UserDatabase {
 			e.printStackTrace();
 		}
 		// Print all users
+        /*
 		for (User user : users) {
 			System.out.println(user);
 		}
+        */
 	}
 
     // User class to store each user entry
@@ -52,6 +54,14 @@ public class UserDatabase {
 
         public String getSalt(){
             return salt;
+        }
+
+        public String getUserId() {
+            return userId;
+        }
+
+        public String getPublicKey() {
+            return publicKey;
         }
     }
 

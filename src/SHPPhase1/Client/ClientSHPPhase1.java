@@ -13,6 +13,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Security;
 import java.security.Signature;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.KeySpec;
@@ -25,9 +26,11 @@ import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.util.encoders.Hex;
 
 import SHPPhase1.Server.UserDatabase;
@@ -47,17 +50,17 @@ import java.security.MessageDigest;
 
 public class ClientSHPPhase1 {
     private String serverHost = "127.0.0.1";
-    private int tcpPort = 12345;
     private Map<String, String> keyDetails;
     private Map<String, String> serverPublicDetails;
     private int headerSize = 64;
     private int msgType3Size = 0;
     private int nonceSize = 16;
 
-    public ClientSHPPhase1(String userID, String fileName, int udp_port) throws Exception {
+    public ClientSHPPhase1(String userID, String password, int tcpPort, String fileName, String udp_port) throws Exception {
         
-        this.keyDetails = readKeyDetails("ClientEECKeyPair.sec");
-        this.serverPublicDetails = readKeyDetails("ServerRRCPubKey.txt");
+        Security.addProvider(new BouncyCastleProvider());
+        this.keyDetails = readKeyDetails("SHPPhase1/Client/ClientEECKeyPair.sec");
+        this.serverPublicDetails = readKeyDetails("SHPPhase1/Client/ServerEECPubKey.txt");
 
         // Step 1: Connect to the server
         Socket serverSocket = new Socket(serverHost, tcpPort);
@@ -87,7 +90,7 @@ public class ClientSHPPhase1 {
 
         byte[] PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes());
 
-        byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey);
+        byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, nonce1);
         byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
         this.msgType3Size += encryptedPassword.length; 
 
@@ -139,7 +142,7 @@ public class ClientSHPPhase1 {
     private String getMsgInHmac4(String filename, byte[] nonce, byte[] config){
         byte[] noncePlus1 = incrementNonce(nonce);
 
-        return filename + ":" + Base64.getEncoder().encodeToString(noncePlus1) + ":" + config.toString();
+        return filename + ":" + Hex.encode(noncePlus1).toString() + ":" + config.toString();
     }
 
 
@@ -153,18 +156,18 @@ public class ClientSHPPhase1 {
         Signature signature = Signature.getInstance("SHA256withECDSA");
         signature.initSign(privateKey);
         signature.update(data.getBytes());
-        return Base64.getEncoder().encode(signature.sign());
+        return Hex.encode(signature.sign());
     }
 
     private static boolean verify(byte[] decryptedMsg, byte[] signature, PublicKey publicKey) throws Exception {
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initVerify(publicKey);
         sig.update(decryptedMsg);
-        return sig.verify(Base64.getDecoder().decode(signature));
+        return sig.verify(Hex.decode(signature));
     }
 	
-    private byte[] passwordBasedEncryption(String msg, byte[] key) throws Exception {        
-        return encryptPBEH(msg, key);
+    private byte[] passwordBasedEncryption(String msg, byte[] key, byte[] iv) throws Exception {        
+        return encryptPBEH(msg, key, iv);
     }
 
     public static byte[] derivePBEHKey(String password, byte[] salt) throws Exception {
@@ -173,19 +176,22 @@ public class ClientSHPPhase1 {
         return factory.generateSecret(spec).getEncoded();
     }
 
-    public static byte[] encryptPBEH(String plaintext, byte[] key) throws Exception {
+    public static byte[] encryptPBEH(String plaintext, byte[] key, byte[] iv) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
-        cipher.init(Cipher.ENCRYPT_MODE, secretKeySpec);
+        IvParameterSpec ivSpec = new IvParameterSpec(iv);
+        cipher.init(Cipher.ENCRYPT_MODE, secretKeySpec, ivSpec);
         byte[] ciphertext = cipher.doFinal(plaintext.getBytes());
-        return Base64.getEncoder().encode(ciphertext);
+        return Hex.encode(ciphertext);
     }
-
-    public static String decryptPBEH(String ciphertext, byte[] key) throws Exception {
+    
+    public static String decryptPBEH(String ciphertext, byte[] key, byte[] iv) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
-        cipher.init(Cipher.DECRYPT_MODE, secretKeySpec);
-        byte[] plaintext = cipher.doFinal(Base64.getDecoder().decode(ciphertext));
+        IvParameterSpec ivSpec = new IvParameterSpec(iv);
+        System.out.println("Decrypting: " + Hex.decode(ciphertext));
+        cipher.init(Cipher.DECRYPT_MODE, secretKeySpec, ivSpec);
+        byte[] plaintext = cipher.doFinal(Hex.decode(ciphertext));
         return new String(plaintext);
     }
 
@@ -194,7 +200,7 @@ public class ClientSHPPhase1 {
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "HmacSHA256");
         mac.init(secretKeySpec);
         byte[] hmac = mac.doFinal(msg.getBytes());
-        return Base64.getEncoder().encode(hmac);
+        return Hex.encode(hmac);
     }
 
     public static boolean validateHMAC(byte[] key, byte[] message, byte[] receivedHMAC) throws Exception {
@@ -255,8 +261,8 @@ public class ClientSHPPhase1 {
         return SecureRandom.getSeed(nonceSize);
     }
 
-    private String createMsg(String fileName, String userID, byte[] nonce1, byte[] nonce2, int udp_port) {
-        return fileName + ":" + userID + ":" + Base64.getEncoder().encodeToString(nonce1) + ":" + Base64.getEncoder().encodeToString(nonce2) + ":" + Integer.toString(udp_port);
+    private String createMsg(String fileName, String userID, byte[] nonce1, byte[] nonce2, String udp_port) {
+        return fileName + ":" + userID + ":" + Hex.encode(nonce1).toString() + ":" + Hex.encode(nonce2).toString() + ":" + udp_port;
     }
 
     private int generateCounter() {

@@ -1,5 +1,5 @@
 #Compilar na src
-javac -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" SecureTransmission/Utils.java SecureTransmission/DSTPMulticastSocket.java SecureTransmission/DSTPSocket.java StreamingService/hjStreamServer/hjStreamServer.java StreamingService/hjUDPproxy/hjUDPproxy.java TestMulticast/MulticastReceiver.java TestMulticast/MulticastSender.java TFTP/TFTPClient/src/TFTPclientRRQ.java TFTP/TFTPClient/src/TFTPclientWRQ.java TFTP/TFTPClient/src/CheckSum.java TFTP/TFTPClient/src/TFTPpacket.java TFTP/TFTPClient/src/TFTPClient.java TFTP/TFTPServer/src/TFTPServer.java TFTP/TFTPServer/src/TFTPserverRRQ.java TFTP/TFTPServer/src/TFTPserverWRQ.java TFTP/TFTPServer/src/CheckSum.java TFTP/TFTPServer/src/TFTPpacket.java SHPPhase1/Generator/ECC.java SHPPhase1/Generator/ECCDSA.java SHPPhase1/Generator/ECCKeyPairGenerator.java SHPPhase1/Generator/Utils1.java SHPPhase1/Generator/Utils2.java SHPPhase1/Generator/Utils3.java
+javac -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" SecureTransmission/Utils.java SecureTransmission/DSTPMulticastSocket.java SecureTransmission/DSTPSocket.java StreamingService/hjStreamServer/hjStreamServer.java StreamingService/hjUDPproxy/hjUDPproxy.java TestMulticast/MulticastReceiver.java TestMulticast/MulticastSender.java TFTP/TFTPClient/src/TFTPclientRRQ.java TFTP/TFTPClient/src/TFTPclientWRQ.java TFTP/TFTPClient/src/CheckSum.java TFTP/TFTPClient/src/TFTPpacket.java TFTP/TFTPClient/src/TFTPClient.java TFTP/TFTPServer/src/TFTPServer.java TFTP/TFTPServer/src/TFTPserverRRQ.java TFTP/TFTPServer/src/TFTPserverWRQ.java TFTP/TFTPServer/src/CheckSum.java TFTP/TFTPServer/src/TFTPpacket.java SHPPhase1/Generator/ECC.java SHPPhase1/Generator/ECCDSA.java SHPPhase1/Generator/ECCKeyPairGenerator.java SHPPhase1/Generator/Utils1.java SHPPhase1/Generator/Utils2.java SHPPhase1/Generator/Utils3.java SHPPhase1/Client/ClientSHPPhase1.java SHPPhase1/Server/ServerSHPPhase1.java SHPPhase1/Server/UserDatabase.java
 
 #TestMulticast tem de ser na src
 java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TestMulticast.MulticastReceiver 224.0.0.1 10000
@@ -21,6 +21,12 @@ java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient 127
 
 java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPServer.src.TFTPServer
 
+__________________________________________________________________________________________________________________________________________________________________
+PROJETO 2
 #SHPPhase1 tem de ser na src
 //Gerar ECC Keys Pair
 java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" SHPPhase1.Generator.ECCKeyPairGenerator
+
+STREAMING SERVICE________________________________________________
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjStreamServer/hjStreamServer
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjUDPProxy/hjUDPproxy.java user1@example.com milhoDescascado 9000 .\StreamingService\hjStreamServer\movies\monsters.dat 224.2.2.2:9000  127.0.0.1:8888

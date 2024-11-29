@@ -10,20 +10,25 @@ package StreamingService.hjStreamServer;
 import java.io.*;
 import java.net.*;
 
+import SHPPhase1.Server.ServerSHPPhase1;
 import SecureTransmission.DSTPMulticastSocket;
 import SecureTransmission.DSTPSocket;
 
 class hjStreamServer {
 
 	static public void main(String[] args) throws Exception {
-		if (args.length != 3)
+		if (args.length != 0)
 		{
+			/*
 			System.out.println("Use: hjStramSrver <movie> <ip-multicast-address> <port>");
 			System.out.println("Ex: hjStreamSrver  <movie> 224.2.2.2 9000 ");
 			System.out.println(" or: hjStreamSrver  <movie> <ip-unicast-address> <port>");
 			System.out.println("Ex: hjStreamSrver  <movie> 127.0.0.1 10000");
+			*/
 			System.exit(-1);
 		}
+
+		ServerSHPPhase1 server = new ServerSHPPhase1(9000);
 
 		int size;
 		int count = 0;

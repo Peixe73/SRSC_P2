@@ -78,20 +78,27 @@ public class ServerSHPPhase1 {
             byte[] nonce1 = SecureRandom.getSeed(nonceSize);
             byte[] nonce2 = SecureRandom.getSeed(nonceSize);
             byte[] nonce3 = SecureRandom.getSeed(nonceSize);
+            System.out.println("Nonces: " + Hex.toHexString(nonce1) + ", " + Hex.toHexString(nonce2) + ", "
+                    + Hex.toHexString(nonce3));
             out.write(nonce1);
             out.write(nonce2);
             out.write(nonce3);
-            out.flush();
 
             // Step 4: Process Message 3
             byte[] encryptedPasswordHeader = in.readNBytes(headerSize);
+            System.out.println("Encrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
             byte[] encryptedPassword = in.readNBytes(nbrBytesToRead(encryptedPasswordHeader));
+            System.out.println("Encrypted Password: " + Hex.toHexString(encryptedPassword));
 
             byte[] signatureHeader = in.readNBytes(headerSize);
+            System.out.println("Signature Header: " + Hex.toHexString(signatureHeader));
             byte[] signature = in.readNBytes(nbrBytesToRead(signatureHeader));
+            System.out.println("Signature: " + Hex.toHexString(signature));
 
             byte[] hmacHeader = in.readNBytes(headerSize);
+            System.out.println("HMAC Header: " + Hex.toHexString(hmacHeader));
             byte[] hmac = in.readNBytes(nbrBytesToRead(hmacHeader));
+            System.out.println("HMAC: " + Hex.toHexString(hmac));
             // Decrypt and verify data using server cryptographic parameters
 
             byte[] PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes());
@@ -101,7 +108,7 @@ public class ServerSHPPhase1 {
 
             System.out.println("Decrypted Message: " + decryptedMsg);
 
-            String[] msgSplit = decryptedMsg.split(":");
+            String[] msgSplit = decryptedMsg.split("\\|\\|");
             String filename = msgSplit[0];
             String receivedUserID = msgSplit[1];
             String nonce3Plus1 = msgSplit[2];
@@ -115,7 +122,9 @@ public class ServerSHPPhase1 {
 
             // Validate Nonce3+1
             byte[] expectedNonce3Plus1 = incrementNonce(nonce3);
-            if (!nonce3Plus1.equals(new String(expectedNonce3Plus1, "UTF-8"))) {
+            System.out.println("Expected Nonce3+1: " + Hex.toHexString(expectedNonce3Plus1));
+            System.out.println("Received Nonce3+1: " + nonce3Plus1);
+            if (!nonce3Plus1.equals(Hex.toHexString(expectedNonce3Plus1))) {
                 throw new SecurityException("Nonce3+1 mismatch");
             }
 
@@ -127,6 +136,7 @@ public class ServerSHPPhase1 {
             System.out.println("Digital Signature verified successfully.");
 
             String msgInHmac = getMsgInHmac3(filename, receivedUserID, nonce3Plus1, receivedNonce4, udpPort);
+            System.out.println("Message in HMAC: " + msgInHmac);
 
             // Validate HMAC
             if (!validateHMAC(PBEHkey, msgInHmac.getBytes(), hmac)) {
@@ -134,6 +144,37 @@ public class ServerSHPPhase1 {
             }
 
             // Step 5: Send Message 4
+            //Prepare data for encryption with the client's public key
+            String requestConfirmation = "Request Confirmed";
+            byte[] nonce4Plus1 = incrementNonce(receivedNonce4.getBytes());
+            byte[] nonce5 = SecureRandom.getSeed(nonceSize);
+            byte[] cryptoConfig = getConfigBytes();
+            byte[] requestConfirmationData = createRequestConfirmationData(requestConfirmation, nonce4Plus1, nonce5,
+                    cryptoConfig);
+
+            //Encrypt the data using the client's public key
+            byte[] encryptedData = encryptWithClientPublicKey(requestConfirmationData, clientPublicKey);
+
+            //Prepare data for signing
+            byte[] requestConfirmationDataSigning = createRequestConfirmationDataForSigning(requestConfirmation, receivedUserID, expectedNonce3Plus1, receivedNonce4.getBytes(), cryptoConfig);
+            //Sign the data
+            PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
+            byte[] signatureData = sign(requestConfirmationDataSigning, privateKey);
+
+            //Prepare data for HMAC
+            byte[] requestConfirmationDataHmac = createRequestConfirmationDataForHmac(requestConfirmation, nonce4Plus1, cryptoConfig);
+            //Generate the HMAC for integrity
+            byte[] hmac4Value = computeHMAC(requestConfirmationDataHmac, PBEHkey);
+
+            //Construct the final message
+            ByteArrayOutputStream messageStream = new ByteArrayOutputStream();
+            messageStream.write(encryptedData); // Ekpubclient
+            messageStream.write(signatureData); // DigitalSig
+            messageStream.write(hmac4Value); // HMACkmac
+
+            // Send the message to the client
+            out.write(messageStream.toByteArray());
+            System.out.println("Message Type 4 sent successfully.");
             /*
              * byte[] cryptoConfig = getConfig();
              * byte[] encryptedConfig = encryptWithClientPublicKey(cryptoConfig,
@@ -154,7 +195,7 @@ public class ServerSHPPhase1 {
     }
 
     private String getMsgInHmac3(String filename, String userId, String nonce3, String nonce4, String udp_port) {
-        return filename + ":" + userId + ":" + nonce3 + ":" + nonce4 + ":" + Integer.parseInt(udp_port);
+        return filename + "||" + userId + "||" + nonce3 + "||" + nonce4 + "||" + udp_port;
     }
 
     private Map<String, String> getConfig() {
@@ -177,6 +218,25 @@ public class ServerSHPPhase1 {
         return config;
     }
 
+    private byte[] getConfigBytes() {
+        Map<String, String> map = getConfig();
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        try {
+            for (Map.Entry<String, String> entry : map.entrySet()) {
+                // Convert each key and value to bytes and append to the output stream
+                byteArrayOutputStream.write(entry.getKey().getBytes());
+                byteArrayOutputStream.write(":".getBytes()); // Adding a separator (colon)
+                byteArrayOutputStream.write(entry.getValue().getBytes());
+                byteArrayOutputStream.write("\n".getBytes()); // New line after each entry (optional)
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        // Return the byte array
+        return byteArrayOutputStream.toByteArray();
+    }
+
     private Map<String, String> readKeyDetails(String filePath) {
         Map<String, String> keyDetails = new HashMap<>();
         try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
@@ -194,54 +254,6 @@ public class ServerSHPPhase1 {
         return keyDetails;
     }
 
-    /*
-     * public static void processMessageType3(
-     * byte[] receivedMessage, String password, PublicKey clientPublicKey, SecretKey
-     * hmacKey)
-     * throws Exception {
-     * 
-     * ByteBuffer buffer = ByteBuffer.wrap(receivedMessage);
-     * 
-     * // Step 1: Extract components
-     * byte[] encryptedData = new byte[encrypted data size];
-     * buffer.get(encryptedData);
-     * 
-     * byte[] salt = new byte[16]; // Salt is 16 bytes
-     * buffer.get(salt);
-     * 
-     * byte[] digitalSignature = new byte[signature size];
-     * buffer.get(digitalSignature);
-     * 
-     * byte[] hmacValue = new byte[HMAC size];
-     * buffer.get(hmacValue);
-     * 
-     * // Step 2: Decrypt data using PBE
-     * Cipher pbeCipher = createPBECipher(password, salt, Cipher.DECRYPT_MODE);
-     * byte[] decryptedData = pbeCipher.doFinal(encryptedData);
-     * 
-     * ByteBuffer decryptedBuffer = ByteBuffer.wrap(decryptedData);
-     * // Extract data fields (request, userID, Nonce3+1, Nonce4, udp_port)
-     * 
-     * // Step 3: Verify digital signature
-     * Signature signature = Signature.getInstance("SHA256withECDSA");
-     * signature.initVerify(clientPublicKey);
-     * signature.update(decryptedData);
-     * if (!signature.verify(digitalSignature)) {
-     * throw new SecurityException("Digital signature verification failed!");
-     * }
-     * 
-     * // Step 4: Verify HMAC
-     * Mac hmac = Mac.getInstance("HmacSHA256");
-     * hmac.init(hmacKey);
-     * byte[] calculatedHmac = hmac.doFinal(decryptedData);
-     * if (!MessageDigest.isEqual(hmacValue, calculatedHmac)) {
-     * throw new SecurityException("HMAC verification failed!");
-     * }
-     * 
-     * System.out.println("Message Type 3 processed successfully.");
-     * }
-     */
-
     private static Cipher createPBECipher(String password, byte[] salt, int mode) throws Exception {
         PBEKeySpec pbeKeySpec = new PBEKeySpec(password.toCharArray(), salt, 10000, 256);
         SecretKeyFactory keyFactory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
@@ -251,54 +263,6 @@ public class ServerSHPPhase1 {
         cipher.init(mode, new SecretKeySpec(pbeKey.getEncoded(), "AES"), new IvParameterSpec(new byte[16]));
         return cipher;
     }
-
-    /*
-     * public static byte[] generateMessageType4(
-     * String requestConfirmation, String userID, byte[] nonce3Plus1, byte[] nonce4,
-     * byte[] cryptoConfig,
-     * PrivateKey serverPrivateKey, PublicKey clientPublicKey, SecretKey hmacKey)
-     * throws Exception {
-     * 
-     * // Step 1: Prepare data for encryption
-     * ByteArrayOutputStream dataToEncryptStream = new ByteArrayOutputStream();
-     * dataToEncryptStream.write(requestConfirmation.getBytes("UTF-8"));
-     * dataToEncryptStream.write(nonce4); // Nonce4+1 will be added after increment
-     * dataToEncryptStream.write(nonce4); // Placeholder for Nonce4 + 1
-     * dataToEncryptStream.write(cryptoConfig);
-     * byte[] dataToEncrypt = dataToEncryptStream.toByteArray();
-     * 
-     * // Encrypt using client's public key (ECC encryption)
-     * Cipher cipher = Cipher.getInstance("ECIES");
-     * cipher.init(Cipher.ENCRYPT_MODE, clientPublicKey);
-     * byte[] encryptedData = cipher.doFinal(dataToEncrypt);
-     * 
-     * // Step 2: Sign the required data
-     * ByteArrayOutputStream dataToSignStream = new ByteArrayOutputStream();
-     * dataToSignStream.write(requestConfirmation.getBytes("UTF-8"));
-     * dataToSignStream.write(userID.getBytes("UTF-8"));
-     * dataToSignStream.write(nonce3Plus1);
-     * dataToSignStream.write(nonce4);
-     * dataToSignStream.write(cryptoConfig);
-     * byte[] dataToSign = dataToSignStream.toByteArray();
-     * 
-     * Signature signature = Signature.getInstance("SHA256withECDSA");
-     * signature.initSign(serverPrivateKey);
-     * signature.update(dataToSign);
-     * byte[] digitalSignature = signature.sign();
-     * 
-     * // Step 3: Generate HMAC for integrity
-     * Mac hmac = Mac.getInstance("HmacSHA256");
-     * hmac.init(hmacKey);
-     * byte[] hmacValue = hmac.doFinal(dataToEncrypt);
-     * 
-     * // Step 4: Construct final message
-     * ByteArrayOutputStream messageStream = new ByteArrayOutputStream();
-     * messageStream.write(encryptedData); // Ekpubclient
-     * messageStream.write(digitalSignature); // DigitalSig
-     * messageStream.write(hmacValue); // HMACkmac
-     * return messageStream.toByteArray();
-     * }
-     */
 
     public static PublicKey getPublicKey(String publicKeyString) throws Exception {
         byte[] publicKeyBytes = Hex.decode(publicKeyString);
@@ -333,14 +297,17 @@ public class ServerSHPPhase1 {
         IvParameterSpec ivSpec = new IvParameterSpec(iv);
         cipher.init(Cipher.ENCRYPT_MODE, secretKeySpec, ivSpec);
         byte[] ciphertext = cipher.doFinal(plaintext.getBytes());
-        return Hex.encode(ciphertext);
+        System.out.println("Encrypting: " + plaintext);
+        System.out.println("Ciphertext: " + ciphertext);
+        return ciphertext;
     }
-    
+
     public static String decryptPBEH(String ciphertext, byte[] key, byte[] iv) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
         IvParameterSpec ivSpec = new IvParameterSpec(iv);
-        System.out.println("Decrypting: " + Hex.decode(ciphertext));
+        System.out.println("Decrypting: " + ciphertext);
+        System.out.println("CipherText: " + Hex.decode(ciphertext));
         cipher.init(Cipher.DECRYPT_MODE, secretKeySpec, ivSpec);
         byte[] plaintext = cipher.doFinal(Hex.decode(ciphertext));
         return new String(plaintext);
@@ -381,17 +348,64 @@ public class ServerSHPPhase1 {
         return sig.verify(Hex.decode(signature));
     }
 
-    private byte[] computeHMAC(String msg, byte[] key) throws Exception {
+    private byte[] computeHMAC(byte[] msg, byte[] key) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "HmacSHA256");
         mac.init(secretKeySpec);
-        return mac.doFinal(msg.getBytes());
+        byte[] hmac = mac.doFinal(msg);
+        return Hex.encode(hmac);
     }
 
-    private boolean validateHMAC(byte[] key, byte[] message, byte[] receivedHMAC) throws Exception {
+    public static boolean validateHMAC(byte[] key, byte[] message, byte[] receivedHMAC) throws Exception {
+        SecretKeySpec keySpec = new SecretKeySpec(key, "HmacSHA256");
         Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(key, "HmacSHA256"));
+        mac.init(keySpec);
         byte[] computedHMAC = mac.doFinal(message);
-        return MessageDigest.isEqual(computedHMAC, receivedHMAC);
+        computedHMAC = Hex.encode(computedHMAC);
+
+        System.out.println("computedHmac = " + Hex.toHexString(computedHMAC));
+        System.out.println("receivedHmac = " + Hex.toHexString(receivedHMAC));
+
+        return Hex.toHexString(computedHMAC).equals(Hex.toHexString(receivedHMAC));
+    }
+
+    public static byte[] encryptWithClientPublicKey(byte[] data, PublicKey clientPublicKey) throws Exception {
+        Cipher cipher = Cipher.getInstance("ECIES");
+        cipher.init(Cipher.ENCRYPT_MODE, clientPublicKey);
+        return cipher.doFinal(data);
+    }
+
+    private byte[] createRequestConfirmationData(String requestConfirmation, byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        outputStream.write(requestConfirmation.getBytes());
+        outputStream.write(nonce4Plus1);
+        outputStream.write(nonce5);
+        outputStream.write(cryptoConfig);
+        return outputStream.toByteArray();
+    }
+
+    private byte[] createRequestConfirmationDataForSigning(String requestConfirmation, String userId, byte[] nonce3Plus1, byte[] nonce4, byte[] cryptoConfig) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        outputStream.write(requestConfirmation.getBytes());
+        outputStream.write(userId.getBytes());
+        outputStream.write(nonce3Plus1);
+        outputStream.write(nonce4);
+        outputStream.write(cryptoConfig);
+        return outputStream.toByteArray();
+    }
+
+    private byte[] createRequestConfirmationDataForHmac(String filename, byte[] nonce4Plus1, byte[] cryptoConfig) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        outputStream.write(filename.getBytes());
+        outputStream.write(nonce4Plus1);
+        outputStream.write(cryptoConfig);
+        return outputStream.toByteArray();
+    }
+
+    private static byte[] sign(byte[] data, PrivateKey privateKey) throws Exception {
+        Signature signature = Signature.getInstance("SHA256withECDSA");
+        signature.initSign(privateKey);
+        signature.update(data);
+        return Hex.encode(signature.sign());
     }
 }

@@ -76,6 +76,7 @@ public class ClientSHPPhase1 {
         byte[] nonce1 = in.readNBytes(nonceSize);
         byte[] nonce2 = in.readNBytes(nonceSize);
         byte[] nonce3 = in.readNBytes(nonceSize);
+        System.out.println("Nonces: " + Hex.toHexString(nonce1) + ", " + Hex.toHexString(nonce2) + ", " + Hex.toHexString(nonce3));
 
         byte[] nonce4 = createNonce();
 
@@ -85,6 +86,7 @@ public class ClientSHPPhase1 {
         User u = db.getUser(userID);
 
         String msg = createMsg(fileName, userID, incrementNonce(nonce3), nonce4, udp_port);
+        System.out.println(msg);
 
         PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
 
@@ -102,13 +104,19 @@ public class ClientSHPPhase1 {
         byte[] hmacHeader = createHeader("hmac", hmac.length);
         this.msgType3Size += hmac.length;
 
+        System.out.println("Encrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
         out.write(encryptedPasswordHeader);
+        System.out.println("Encrypted Password: " + Hex.toHexString(encryptedPassword));
         out.write(encryptedPassword);
         
+        System.out.println("Signature Header: " + Hex.toHexString(signatureHeader));
         out.write(signatureHeader);
+        System.out.println("Signature: " + Hex.toHexString(signature));
         out.write(signature);
 
+        System.out.println("HMAC Header: " + Hex.toHexString(hmacHeader));
         out.write(hmacHeader);
+        System.out.println("HMAC: " + Hex.toHexString(hmac));
         out.write(hmac);
 
         // Step 5: Process Message 4
@@ -120,7 +128,6 @@ public class ClientSHPPhase1 {
 
         byte[] hmac4Header = in.readNBytes(headerSize);
         byte[] hmac4 = in.readNBytes(nbrBytesToRead(hmac4Header));
-
 
         byte[] pubKeyDecrypted = decryptWithPrivateKey(pubKeyClient, privateKey);
         PublicKey publicKey = getPublicKey(serverPublicDetails.get("PublicKey"));
@@ -182,14 +189,17 @@ public class ClientSHPPhase1 {
         IvParameterSpec ivSpec = new IvParameterSpec(iv);
         cipher.init(Cipher.ENCRYPT_MODE, secretKeySpec, ivSpec);
         byte[] ciphertext = cipher.doFinal(plaintext.getBytes());
-        return Hex.encode(ciphertext);
+        System.out.println("Encrypting: " + plaintext);
+        System.out.println("Ciphertext: " + ciphertext);
+        return ciphertext;
     }
     
     public static String decryptPBEH(String ciphertext, byte[] key, byte[] iv) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
         IvParameterSpec ivSpec = new IvParameterSpec(iv);
-        System.out.println("Decrypting: " + Hex.decode(ciphertext));
+        System.out.println("Decrypting: " + ciphertext);
+        System.out.println("CipherText: " + Hex.decode(ciphertext));
         cipher.init(Cipher.DECRYPT_MODE, secretKeySpec, ivSpec);
         byte[] plaintext = cipher.doFinal(Hex.decode(ciphertext));
         return new String(plaintext);
@@ -208,11 +218,12 @@ public class ClientSHPPhase1 {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(keySpec);
         byte[] computedHMAC = mac.doFinal(message);
+        computedHMAC = Hex.encode(computedHMAC);
 
-        System.out.println("computedHmac = " + computedHMAC);
-        System.out.println("receivedHmac = " + receivedHMAC);
+        System.out.println("computedHmac = " + Hex.toHexString(computedHMAC));
+        System.out.println("receivedHmac = " + Hex.toHexString(receivedHMAC));
 
-        return MessageDigest.isEqual(computedHMAC, receivedHMAC);
+        return Hex.toHexString(computedHMAC).equals(Hex.toHexString(receivedHMAC));
     }
 
     private Map<String, byte[]> getMsgType4Payload(int msgType3Size, byte[] decryptedMsg){
@@ -262,7 +273,7 @@ public class ClientSHPPhase1 {
     }
 
     private String createMsg(String fileName, String userID, byte[] nonce1, byte[] nonce2, String udp_port) {
-        return fileName + ":" + userID + ":" + Hex.encode(nonce1).toString() + ":" + Hex.encode(nonce2).toString() + ":" + udp_port;
+        return fileName + "||" + userID + "||" + Hex.toHexString(nonce1) + "||" + Hex.toHexString(nonce2) + "||" + udp_port;
     }
 
     private int generateCounter() {

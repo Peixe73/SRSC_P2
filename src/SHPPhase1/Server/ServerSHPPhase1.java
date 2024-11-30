@@ -154,12 +154,13 @@ public class ServerSHPPhase1 {
             byte[] cryptoConfig = getConfigBytes();
             byte[] requestConfirmationData = createRequestConfirmationData(requestConfirmation, nonce4Plus1, nonce5,
                     cryptoConfig);
+            System.out.println("\nRequest Confirmation Data: " + Hex.toHexString(requestConfirmationData));
 
             //Encrypt the data using the client's public key
             byte[] encryptedData = encryptWithClientPublicKey(requestConfirmationData, clientPublicKey);
 
             //Prepare data for signing
-            byte[] requestConfirmationDataSigning = createRequestConfirmationDataForSigning(requestConfirmation, receivedUserID, expectedNonce3Plus1, receivedNonce4.getBytes(), cryptoConfig);
+            byte[] requestConfirmationDataSigning = createRequestConfirmationDataForSigning(requestConfirmation, receivedUserID, nonce4Plus1, nonce5, cryptoConfig);
             //Sign the data
             PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
             byte[] signatureData = sign(requestConfirmationDataSigning, privateKey);
@@ -170,21 +171,19 @@ public class ServerSHPPhase1 {
             byte[] hmac4Value = computeHMAC(requestConfirmationDataHmac, PBEHkey);
 
             //Construct the final message
-            ByteArrayOutputStream messageStream = new ByteArrayOutputStream();
-            messageStream.write(createHeader("encryptedConfirmation", encryptedData.length));
-            messageStream.write(encryptedData); // Ekpubclient
-            System.out.println("Encrypted Data: " + Hex.toHexString(encryptedData));
-            messageStream.write(createHeader("signatureConfirmation", signatureData.length));
-            messageStream.write(signatureData); // DigitalSig
-            System.out.println("Signature Data: " + Hex.toHexString(signatureData));
-            messageStream.write(createHeader("hmacConfirmation", hmac4Value.length));
-            messageStream.write(hmac4Value); // HMACkmac
-            System.out.println("HMAC Data: " + Hex.toHexString(hmac4Value));
+            out.write(createHeader("encryptedConfirmation", encryptedData.length));
+            out.write(encryptedData); // Ekpubclient
+            System.out.println("\nEncrypted Data: " + Hex.toHexString(encryptedData));
+            out.write(createHeader("signatureConfirmation", signatureData.length));
+            out.write(signatureData); // DigitalSig
+            System.out.println("\nSignature Data: " + Hex.toHexString(signatureData));
+            out.write(createHeader("hmacConfirmation", hmac4Value.length));
+            out.write(hmac4Value); // HMACkmac
+            System.out.println("\nHMAC Data: " + Hex.toHexString(hmac4Value));
 
             // Send the message to the client
-            out.write(messageStream.toByteArray());
-            System.out.println(Hex.toHexString(messageStream.toByteArray()));
-            System.out.println("Message Type 4 sent successfully.");
+            //System.out.println(Hex.toHexString(messageStream.toByteArray()));
+            System.out.println("\nMessage Type 4 sent successfully.");
             /*
              * byte[] cryptoConfig = getConfig();
              * byte[] encryptedConfig = encryptWithClientPublicKey(cryptoConfig,
@@ -392,30 +391,21 @@ public class ServerSHPPhase1 {
     }
 
     private byte[] createRequestConfirmationData(String requestConfirmation, byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        outputStream.write(requestConfirmation.getBytes());
-        outputStream.write(nonce4Plus1);
-        outputStream.write(nonce5);
-        outputStream.write(cryptoConfig);
-        return outputStream.toByteArray();
+        String msg = requestConfirmation + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig);
+        System.out.println("\nRequestConfirmationData = " + msg);
+        return msg.getBytes();
     }
 
-    private byte[] createRequestConfirmationDataForSigning(String requestConfirmation, String userId, byte[] nonce3Plus1, byte[] nonce4, byte[] cryptoConfig) throws IOException {
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        outputStream.write(requestConfirmation.getBytes());
-        outputStream.write(userId.getBytes());
-        outputStream.write(nonce3Plus1);
-        outputStream.write(nonce4);
-        outputStream.write(cryptoConfig);
-        return outputStream.toByteArray();
+    private byte[] createRequestConfirmationDataForSigning(String requestConfirmation, String userId, byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
+        String msg = requestConfirmation + "||" + userId + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig);
+        System.out.println("\nRequestConfirmationDataForSigning = " + msg);
+        return msg.getBytes();
     }
 
-    private byte[] createRequestConfirmationDataForHmac(String filename, byte[] nonce4Plus1, byte[] cryptoConfig) throws IOException {
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        outputStream.write(filename.getBytes());
-        outputStream.write(nonce4Plus1);
-        outputStream.write(cryptoConfig);
-        return outputStream.toByteArray();
+    private byte[] createRequestConfirmationDataForHmac(String requestConfirmation, byte[] nonce4Plus1, byte[] cryptoConfig) throws IOException {
+        String msg = requestConfirmation + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(cryptoConfig);
+        System.out.println("\nRequestConfirmationDataForHmac = " + msg);
+        return msg.getBytes();
     }
 
     private static byte[] sign(byte[] data, PrivateKey privateKey) throws Exception {

@@ -125,40 +125,49 @@ public class ClientSHPPhase1 {
         byte[] pubKeyClientHeader = in.readNBytes(headerSize);
         byte[] pubKeyClient = in.readNBytes(nbrBytesToRead(pubKeyClientHeader));
         msgType4Size += pubKeyClient.length;
-        System.out.println("Public Key Client: " + Hex.toHexString(pubKeyClient));
+        System.out.println("\nPublic Key Client: " + Hex.toHexString(pubKeyClient));
 
         byte[] digitalSigServerHeader = in.readNBytes(headerSize);
         byte[] digitalSigServer = in.readNBytes(nbrBytesToRead(digitalSigServerHeader));
         msgType4Size += digitalSigServer.length;
-        System.out.println("Digital Signature Server: " + Hex.toHexString(digitalSigServer));
+        System.out.println("\nDigital Signature Server: " + Hex.toHexString(digitalSigServer));
 
         byte[] hmac4Header = in.readNBytes(headerSize);
         byte[] hmac4 = in.readNBytes(nbrBytesToRead(hmac4Header));
         msgType4Size += hmac4.length;
-        System.out.println("HMAC4: " + Hex.toHexString(hmac4));
+        System.out.println("\nHMAC4: " + Hex.toHexString(hmac4));
 
         byte[] pubKeyDecrypted = decryptWithPrivateKey(pubKeyClient, privateKey);
-        System.out.println("Decrypted Public Key: " + Hex.toHexString(pubKeyDecrypted));
+        System.out.println("\nDecrypted Public Key: " + Hex.toHexString(pubKeyDecrypted));
         PublicKey publicKey = getPublicKey(serverPublicDetails.get("PublicKey"));
+        String msgInPubKeyDecrypted = new String(pubKeyDecrypted, StandardCharsets.UTF_8);
+        System.out.println("\nMessage in Public Key Decrypted: " + msgInPubKeyDecrypted);
+
+        String[] msgSplit = msgInPubKeyDecrypted.split("\\|\\|");
+        String confirmation = msgSplit[0];
+        String nonce4plus1 = msgSplit[1];
+        String nonce5 = msgSplit[2];
+        String cryptoConfig = msgSplit[3];
+        String newMsgInPubKeyDecrypted = confirmation + "||" + userID + "||" + nonce4plus1 + "||" + nonce5 + "||" + cryptoConfig;
+        System.out.println("\nNew Message in Public Key Decrypted: " + newMsgInPubKeyDecrypted);
 
         //Map<String, byte[]> payloadType4 = getMsgType4Payload(msgType4Size, pubKeyDecrypted);
 
-        if (!verify(pubKeyDecrypted, digitalSigServer, publicKey)) {
+        if (!verify(newMsgInPubKeyDecrypted.getBytes("UTF-8"), digitalSigServer, publicKey)) {
             throw new SecurityException("Server signature verification failed.");
         }
 
-        //String msgInHmac = getMsgInHmac4(fileName, nonce4, payloadType4.get("config"));
+        String msgInHmac = getMsgInHmac4(confirmation, nonce4plus1, cryptoConfig);
+        System.out.println("\nMessage in HMAC4: " + msgInHmac);
 
-        //if (!validateHMAC(PBEHkey, msgInHmac.getBytes(), hmac4)) {
-        //    throw new SecurityException("Hmac verification failed.");
-        //}
+        if (!validateHMAC(PBEHkey, msgInHmac.getBytes(), hmac4)) {
+            throw new SecurityException("Hmac verification failed.");
+        }
 
     }
 
-    private String getMsgInHmac4(String filename, byte[] nonce, byte[] config){
-        byte[] noncePlus1 = incrementNonce(nonce);
-
-        return filename + ":" + Hex.encode(noncePlus1).toString() + ":" + config.toString();
+    private String getMsgInHmac4(String filename, String nonce4plus1, String config){
+        return filename + "||" + nonce4plus1 + "||" + config;
     }
 
     public static byte[] encryptWithClientPublicKey(byte[] data, PublicKey clientPublicKey) throws Exception {

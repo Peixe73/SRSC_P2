@@ -144,33 +144,36 @@ public class ServerSHPPhase1 {
             }
 
             // Step 5: Send Message 4
-            //Prepare data for encryption with the client's public key
+            // Prepare data for encryption with the client's public key
 
             System.out.println("\n\nSending Message 4...");
 
             String requestConfirmation = "Request Confirmed";
             byte[] nonce4Plus1 = incrementNonce(receivedNonce4.getBytes());
             byte[] nonce5 = SecureRandom.getSeed(nonceSize);
+            System.out.println("\nNonce5: " + Hex.toHexString(nonce5));
             byte[] cryptoConfig = getConfigBytes();
             byte[] requestConfirmationData = createRequestConfirmationData(requestConfirmation, nonce4Plus1, nonce5,
                     cryptoConfig);
             System.out.println("\nRequest Confirmation Data: " + Hex.toHexString(requestConfirmationData));
 
-            //Encrypt the data using the client's public key
+            // Encrypt the data using the client's public key
             byte[] encryptedData = encryptWithClientPublicKey(requestConfirmationData, clientPublicKey);
 
-            //Prepare data for signing
-            byte[] requestConfirmationDataSigning = createRequestConfirmationDataForSigning(requestConfirmation, receivedUserID, nonce4Plus1, nonce5, cryptoConfig);
-            //Sign the data
+            // Prepare data for signing
+            byte[] requestConfirmationDataSigning = createRequestConfirmationDataForSigning(requestConfirmation,
+                    receivedUserID, nonce4Plus1, nonce5, cryptoConfig);
+            // Sign the data
             PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
             byte[] signatureData = sign(requestConfirmationDataSigning, privateKey);
 
-            //Prepare data for HMAC
-            byte[] requestConfirmationDataHmac = createRequestConfirmationDataForHmac(requestConfirmation, nonce4Plus1, cryptoConfig);
-            //Generate the HMAC for integrity
+            // Prepare data for HMAC
+            byte[] requestConfirmationDataHmac = createRequestConfirmationDataForHmac(requestConfirmation, nonce4Plus1,
+                    cryptoConfig);
+            // Generate the HMAC for integrity
             byte[] hmac4Value = computeHMAC(requestConfirmationDataHmac, PBEHkey);
 
-            //Construct the final message
+            // Construct the final message
             out.write(createHeader("encryptedConfirmation", encryptedData.length));
             out.write(encryptedData); // Ekpubclient
             System.out.println("\nEncrypted Data: " + Hex.toHexString(encryptedData));
@@ -182,21 +185,50 @@ public class ServerSHPPhase1 {
             System.out.println("\nHMAC Data: " + Hex.toHexString(hmac4Value));
 
             // Send the message to the client
-            //System.out.println(Hex.toHexString(messageStream.toByteArray()));
+            // System.out.println(Hex.toHexString(messageStream.toByteArray()));
             System.out.println("\nMessage Type 4 sent successfully.");
-            /*
-             * byte[] cryptoConfig = getConfig();
-             * byte[] encryptedConfig = encryptWithClientPublicKey(cryptoConfig,
-             * user.getPublicKey());
-             * out.write(encryptedConfig);
-             * out.write(signData(encryptedConfig));
-             * 
-             * // Step 6: Process Message 5
-             * byte[] acknowledgment = in.readNBytes(128); // Adjust size as needed
-             * // TODO: Validate acknowledgment
-             * 
-             * System.out.println("Handshake completed successfully.");
-             */
+
+            System.out.println("\n\nProcessing Message 5...");
+
+            byte[] encryptedAckHeader = in.readNBytes(headerSize);
+            int encryptedAckLength = nbrBytesToRead(encryptedAckHeader);
+            byte[] encryptedAckPayload = in.readNBytes(encryptedAckLength);
+            System.out.println("\nEncrypted Acknowledgment Payload: " + Hex.toHexString(encryptedAckPayload));
+
+            byte[] hmacHeaderSyncronization = in.readNBytes(headerSize);
+            int hmacLength = nbrBytesToRead(hmacHeaderSyncronization);
+            byte[] ackHMAC = in.readNBytes(hmacLength);
+            System.out.println("\nAcknowledgment HMAC: " + Hex.toHexString(ackHMAC));
+
+            byte[] decryptedAckPayload = decryptWithPrivateKey(encryptedAckPayload, privateKey);
+            String ackPayload = new String(decryptedAckPayload, StandardCharsets.UTF_8);
+            System.out.println("\nDecrypted Acknowledgment Payload: " + ackPayload);
+
+            System.out.println("\nAcknowledgment Signature Verified Successfully.");
+
+            if (!validateHMAC(PBEHkey, encryptedAckPayload, ackHMAC)) {
+                throw new SecurityException("Acknowledgment HMAC Verification Failed.");
+            }
+            System.out.println("\nAcknowledgment HMAC Verified Successfully.");
+
+            String[] ackData = ackPayload.split("\\|\\|");
+            String confirmationAck = ackData[0];
+            String receivedNonce5Plus1 = ackData[1];
+            System.out.println("\nConfirmation Ack: " + confirmationAck);
+            System.out.println("\nReceived Nonce5+1: " + receivedNonce5Plus1);
+
+            byte[] expectedNonce5Plus1 = incrementNonce(nonce5);
+            System.out.println("\nExpected Nonce5+1: " + Hex.toHexString(expectedNonce5Plus1));
+            System.out.println("\nReceived Nonce5+1: " + receivedNonce5Plus1);
+            String expectedNonce5Plus1Hex = Hex.toHexString(expectedNonce5Plus1);
+            if (!receivedNonce5Plus1.equals(expectedNonce5Plus1Hex)) {
+                throw new SecurityException("Nonce5+1 mismatch in Acknowledgment.");
+            }
+
+            
+            System.out.println("\nAcknowledgment Nonce Verified Successfully.");
+
+            System.out.println("\nMessage 5 Processed Successfully.");
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -390,19 +422,24 @@ public class ServerSHPPhase1 {
         return cipher.doFinal(encryptedMessage);
     }
 
-    private byte[] createRequestConfirmationData(String requestConfirmation, byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
-        String msg = requestConfirmation + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig);
+    private byte[] createRequestConfirmationData(String requestConfirmation, byte[] nonce4Plus1, byte[] nonce5,
+            byte[] cryptoConfig) throws IOException {
+        String msg = requestConfirmation + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(nonce5) + "||"
+                + Hex.toHexString(cryptoConfig);
         System.out.println("\nRequestConfirmationData = " + msg);
         return msg.getBytes();
     }
 
-    private byte[] createRequestConfirmationDataForSigning(String requestConfirmation, String userId, byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
-        String msg = requestConfirmation + "||" + userId + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig);
+    private byte[] createRequestConfirmationDataForSigning(String requestConfirmation, String userId,
+            byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
+        String msg = requestConfirmation + "||" + userId + "||" + Hex.toHexString(nonce4Plus1) + "||"
+                + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig);
         System.out.println("\nRequestConfirmationDataForSigning = " + msg);
         return msg.getBytes();
     }
 
-    private byte[] createRequestConfirmationDataForHmac(String requestConfirmation, byte[] nonce4Plus1, byte[] cryptoConfig) throws IOException {
+    private byte[] createRequestConfirmationDataForHmac(String requestConfirmation, byte[] nonce4Plus1,
+            byte[] cryptoConfig) throws IOException {
         String msg = requestConfirmation + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(cryptoConfig);
         System.out.println("\nRequestConfirmationDataForHmac = " + msg);
         return msg.getBytes();
@@ -418,7 +455,7 @@ public class ServerSHPPhase1 {
     private byte[] createHeader(String str, int len) {
         // Ensure the string fits in 32 bytes
         byte[] stringBytes = str.getBytes(StandardCharsets.UTF_8);
-        if (stringBytes.length > headerSize/2) {
+        if (stringBytes.length > headerSize / 2) {
             throw new IllegalArgumentException("String is too long to fit in 32 bytes");
         }
 
@@ -430,7 +467,7 @@ public class ServerSHPPhase1 {
 
         // Convert the integer to 4 bytes and put it in the second half
         byte[] intBytes = intToByteArray(len);
-        System.arraycopy(intBytes, 0, result, headerSize/2, intBytes.length);
+        System.arraycopy(intBytes, 0, result, headerSize / 2, intBytes.length);
 
         // The remaining bytes in both sections will be 0-filled by default
         return result;

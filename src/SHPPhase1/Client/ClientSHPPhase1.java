@@ -46,8 +46,6 @@ import java.io.IOException;
 
 import java.security.MessageDigest;
 
-
-
 public class ClientSHPPhase1 {
     private String serverHost = "127.0.0.1";
     private Map<String, String> keyDetails;
@@ -56,8 +54,9 @@ public class ClientSHPPhase1 {
     private int msgType3Size = 0;
     private int nonceSize = 16;
 
-    public ClientSHPPhase1(String userID, String password, int tcpPort, String fileName, String udp_port) throws Exception {
-        
+    public ClientSHPPhase1(String userID, String password, int tcpPort, String fileName, String udp_port)
+            throws Exception {
+
         Security.addProvider(new BouncyCastleProvider());
         this.keyDetails = readKeyDetails("SHPPhase1/Client/ClientEECKeyPair.sec");
         this.serverPublicDetails = readKeyDetails("SHPPhase1/Client/ServerEECPubKey.txt");
@@ -76,7 +75,8 @@ public class ClientSHPPhase1 {
         byte[] nonce1 = in.readNBytes(nonceSize);
         byte[] nonce2 = in.readNBytes(nonceSize);
         byte[] nonce3 = in.readNBytes(nonceSize);
-        System.out.println("Nonces: " + Hex.toHexString(nonce1) + ", " + Hex.toHexString(nonce2) + ", " + Hex.toHexString(nonce3));
+        System.out.println(
+                "Nonces: " + Hex.toHexString(nonce1) + ", " + Hex.toHexString(nonce2) + ", " + Hex.toHexString(nonce3));
 
         byte[] nonce4 = createNonce();
 
@@ -94,13 +94,13 @@ public class ClientSHPPhase1 {
 
         byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, nonce1);
         byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
-        this.msgType3Size += encryptedPassword.length; 
+        this.msgType3Size += encryptedPassword.length;
 
         byte[] signature = sign(msg, privateKey);
         byte[] signatureHeader = createHeader("signature", signature.length);
         this.msgType3Size += signature.length;
 
-        byte[] hmac = computeHMAC(msg, PBEHkey);
+        byte[] hmac = computeHMAC(msg.getBytes(), PBEHkey);
         byte[] hmacHeader = createHeader("hmac", hmac.length);
         this.msgType3Size += hmac.length;
 
@@ -108,7 +108,7 @@ public class ClientSHPPhase1 {
         out.write(encryptedPasswordHeader);
         System.out.println("Encrypted Password: " + Hex.toHexString(encryptedPassword));
         out.write(encryptedPassword);
-        
+
         System.out.println("Signature Header: " + Hex.toHexString(signatureHeader));
         out.write(signatureHeader);
         System.out.println("Signature: " + Hex.toHexString(signature));
@@ -148,10 +148,12 @@ public class ClientSHPPhase1 {
         String nonce4plus1 = msgSplit[1];
         String nonce5 = msgSplit[2];
         String cryptoConfig = msgSplit[3];
-        String newMsgInPubKeyDecrypted = confirmation + "||" + userID + "||" + nonce4plus1 + "||" + nonce5 + "||" + cryptoConfig;
+        String newMsgInPubKeyDecrypted = confirmation + "||" + userID + "||" + nonce4plus1 + "||" + nonce5 + "||"
+                + cryptoConfig;
         System.out.println("\nNew Message in Public Key Decrypted: " + newMsgInPubKeyDecrypted);
 
-        //Map<String, byte[]> payloadType4 = getMsgType4Payload(msgType4Size, pubKeyDecrypted);
+        // Map<String, byte[]> payloadType4 = getMsgType4Payload(msgType4Size,
+        // pubKeyDecrypted);
 
         if (!verify(newMsgInPubKeyDecrypted.getBytes("UTF-8"), digitalSigServer, publicKey)) {
             throw new SecurityException("Server signature verification failed.");
@@ -164,9 +166,40 @@ public class ClientSHPPhase1 {
             throw new SecurityException("Hmac verification failed.");
         }
 
+        // Step 6: Send Message 5 (PBE, Signature, HMAC)
+        System.out.println("\n\nMessage 5");
+
+        // Step 6.1: Prepare the payload for Message 5
+        String go = "GO";
+        byte[] nonce5plus1 = incrementNonce(Hex.decode(nonce5));
+        System.out.println("\nNonce5: " + nonce5);
+        System.out.println("\nNonce5plus1: " + Hex.toHexString(nonce5plus1));
+        String message5Payload = go + "||" + Hex.toHexString(nonce5plus1);
+        System.out.println("\nMessage 5 Payload: " + message5Payload);
+
+        // Step 6.2: Encrypt the payload with the server's public key
+        byte[] encryptedMessage5Payload = encryptWithClientPublicKey(message5Payload.getBytes(), publicKey);
+        byte[] encryptedPayloadHeader = createHeader("encryptedPayload", encryptedMessage5Payload.length);
+
+        // Step 6.3: Generate HMAC for the encrypted payload
+        byte[] message5HMAC = computeHMAC(encryptedMessage5Payload, PBEHkey);
+        byte[] hmacHeaderSyncronization = createHeader("hmac", message5HMAC.length);
+
+        // Step 6.4: Send Message 5
+        System.out.println("\nEncrypted Payload Header: " + Hex.toHexString(encryptedPayloadHeader));
+        out.write(encryptedPayloadHeader);
+        System.out.println("\nEncrypted Payload: " + Hex.toHexString(encryptedMessage5Payload));
+        out.write(encryptedMessage5Payload);
+        System.out.println("\nHMAC Header: " + Hex.toHexString(hmacHeader));
+        out.write(hmacHeaderSyncronization);
+        System.out.println("\nHMAC: " + Hex.toHexString(message5HMAC));
+        out.write(message5HMAC);
+
+        System.out.println("\nMessage 5 Sent Successfully.");
+
     }
 
-    private String getMsgInHmac4(String filename, String nonce4plus1, String config){
+    private String getMsgInHmac4(String filename, String nonce4plus1, String config) {
         return filename + "||" + nonce4plus1 + "||" + config;
     }
 
@@ -195,8 +228,8 @@ public class ClientSHPPhase1 {
         sig.update(decryptedMsg);
         return sig.verify(Hex.decode(signature));
     }
-	
-    private byte[] passwordBasedEncryption(String msg, byte[] key, byte[] iv) throws Exception {        
+
+    private byte[] passwordBasedEncryption(String msg, byte[] key, byte[] iv) throws Exception {
         return encryptPBEH(msg, key, iv);
     }
 
@@ -216,7 +249,7 @@ public class ClientSHPPhase1 {
         System.out.println("Ciphertext: " + ciphertext);
         return ciphertext;
     }
-    
+
     public static String decryptPBEH(String ciphertext, byte[] key, byte[] iv) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
@@ -228,11 +261,11 @@ public class ClientSHPPhase1 {
         return new String(plaintext);
     }
 
-    private byte[] computeHMAC(String msg, byte[] key) throws Exception {
+    private byte[] computeHMAC(byte[] msg, byte[] key) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, "HmacSHA256");
         mac.init(secretKeySpec);
-        byte[] hmac = mac.doFinal(msg.getBytes());
+        byte[] hmac = mac.doFinal(msg);
         return Hex.encode(hmac);
     }
 
@@ -249,19 +282,19 @@ public class ClientSHPPhase1 {
         return Hex.toHexString(computedHMAC).equals(Hex.toHexString(receivedHMAC));
     }
 
-    private Map<String, byte[]> getMsgType4Payload(int msgType3Size, byte[] decryptedMsg){
+    private Map<String, byte[]> getMsgType4Payload(int msgType3Size, byte[] decryptedMsg) {
         Map<String, byte[]> map = new HashMap<>();
         int srcPos = 0;
 
         byte[] msgType3 = new byte[msgType3Size];
         System.arraycopy(decryptedMsg, srcPos, msgType3, 0, msgType3Size);
         map.put("msgType3", msgType3);
-        srcPos += msgType3Size;        
+        srcPos += msgType3Size;
 
         byte[] nonce4 = new byte[nonceSize];
         System.arraycopy(decryptedMsg, srcPos, nonce4, 0, nonceSize);
         map.put("nonce4", nonce4);
-        srcPos+= nonceSize;
+        srcPos += nonceSize;
 
         byte[] nonce5 = new byte[nonceSize];
         System.arraycopy(decryptedMsg, srcPos, nonce5, 0, nonceSize);
@@ -276,27 +309,28 @@ public class ClientSHPPhase1 {
         return map;
     }
 
-    	// Helper method to convert int to byte array
-	private byte[] intToByteArray(int value) {
-		return new byte[] {
-				(byte) (value >> 24),
-				(byte) (value >> 16),
-				(byte) (value >> 8),
-				(byte) value
-		};
+    // Helper method to convert int to byte array
+    private byte[] intToByteArray(int value) {
+        return new byte[] {
+                (byte) (value >> 24),
+                (byte) (value >> 16),
+                (byte) (value >> 8),
+                (byte) value
+        };
     }
 
-	// Helper method to convert byte array to int
-	private int byteArrayToInt(byte[] b) {
-		return (b[0] << 24) + ((b[1] & 0xFF) << 16) + ((b[2] & 0xFF) << 8) + (b[3] & 0xFF);
-	}
+    // Helper method to convert byte array to int
+    private int byteArrayToInt(byte[] b) {
+        return (b[0] << 24) + ((b[1] & 0xFF) << 16) + ((b[2] & 0xFF) << 8) + (b[3] & 0xFF);
+    }
 
-    private byte[] createNonce(){
+    private byte[] createNonce() {
         return SecureRandom.getSeed(nonceSize);
     }
 
     private String createMsg(String fileName, String userID, byte[] nonce1, byte[] nonce2, String udp_port) {
-        return fileName + "||" + userID + "||" + Hex.toHexString(nonce1) + "||" + Hex.toHexString(nonce2) + "||" + udp_port;
+        return fileName + "||" + userID + "||" + Hex.toHexString(nonce1) + "||" + Hex.toHexString(nonce2) + "||"
+                + udp_port;
     }
 
     private int generateCounter() {
@@ -309,7 +343,7 @@ public class ClientSHPPhase1 {
         return nonce;
     }
 
-    private byte[] incrementNonce(byte[] nonce){
+    private byte[] incrementNonce(byte[] nonce) {
         int n = byteArrayToInt(nonce) + 1;
 
         return intToByteArray(n);
@@ -349,7 +383,7 @@ public class ClientSHPPhase1 {
     private byte[] createHeader(String str, int len) {
         // Ensure the string fits in 32 bytes
         byte[] stringBytes = str.getBytes(StandardCharsets.UTF_8);
-        if (stringBytes.length > headerSize/2) {
+        if (stringBytes.length > headerSize / 2) {
             throw new IllegalArgumentException("String is too long to fit in 32 bytes");
         }
 
@@ -361,138 +395,17 @@ public class ClientSHPPhase1 {
 
         // Convert the integer to 4 bytes and put it in the second half
         byte[] intBytes = intToByteArray(len);
-        System.arraycopy(intBytes, 0, result, headerSize/2, intBytes.length);
+        System.arraycopy(intBytes, 0, result, headerSize / 2, intBytes.length);
 
         // The remaining bytes in both sections will be 0-filled by default
         return result;
     }
 
-    private int nbrBytesToRead(byte[] header){
-        byte[] intBytes = new byte[headerSize/2];
-        System.arraycopy(header, headerSize/2, intBytes, 0, intBytes.length);
+    private int nbrBytesToRead(byte[] header) {
+        byte[] intBytes = new byte[headerSize / 2];
+        System.arraycopy(header, headerSize / 2, intBytes, 0, intBytes.length);
 
         return byteArrayToInt(intBytes);
     }
 
 }
-
-/*
-	public static byte[] generateMessageType3(
-            String request, String userID, byte[] nonce3Plus1, byte[] nonce4, int udpPort,
-            String password, PrivateKey clientPrivateKey, SecretKey hmacKey) throws Exception {
-
-        // Step 1: Combine plaintext data
-        ByteArrayOutputStream plaintextStream = new ByteArrayOutputStream();
-        plaintextStream.write(request.getBytes("UTF-8"));
-        plaintextStream.write(userID.getBytes("UTF-8"));
-        plaintextStream.write(nonce3Plus1);
-        plaintextStream.write(nonce4);
-        plaintextStream.write(ByteBuffer.allocate(4).putInt(udpPort).array());
-        byte[] plaintext = plaintextStream.toByteArray();
-
-        // Step 2: Password-Based Encryption (PBE)
-        byte[] salt = generateRandomSalt(); // 16 bytes
-        Cipher pbeCipher = createPBECipher(password, salt, Cipher.ENCRYPT_MODE);
-        byte[] encryptedData = pbeCipher.doFinal(plaintext);
-
-        // Step 3: Create digital signature
-        Signature signature = Signature.getInstance("SHA256withECDSA");
-        signature.initSign(clientPrivateKey);
-        signature.update(plaintext);
-        byte[] digitalSignature = signature.sign();
-
-        // Step 4: Compute HMAC
-        Mac hmac = Mac.getInstance("HmacSHA256");
-        hmac.init(hmacKey);
-        byte[] hmacValue = hmac.doFinal(plaintext);
-
-        // Step 5: Combine everything into the message
-        ByteArrayOutputStream messageStream = new ByteArrayOutputStream();
-        messageStream.write(encryptedData); // PBEH(password), Salt
-        messageStream.write(salt);         // Salt for PBE
-        messageStream.write(digitalSignature); // DigitalSig
-        messageStream.write(hmacValue);    // HMACkmac
-        return messageStream.toByteArray();
-    }
-
-    private static byte[] generateRandomSalt() {
-        SecureRandom random = new SecureRandom();
-        byte[] salt = new byte[16]; // 128 bits
-        random.nextBytes(salt);
-        return salt;
-    }
-
-    private static Cipher createPBECipher(String password, byte[] salt, int mode) throws Exception {
-        PBEKeySpec pbeKeySpec = new PBEKeySpec(password.toCharArray(), salt, 10000, 256);
-        SecretKeyFactory keyFactory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-        SecretKey pbeKey = keyFactory.generateSecret(pbeKeySpec);
-
-        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        cipher.init(mode, new SecretKeySpec(pbeKey.getEncoded(), "AES"), new IvParameterSpec(new byte[16]));
-        return cipher;
-    }
-
-	public static void processMessageType4(
-        byte[] receivedMessage, PrivateKey clientPrivateKey, PublicKey serverPublicKey, SecretKey hmacKey)
-        throws Exception {
-
-		ByteBuffer buffer = ByteBuffer.wrap(receivedMessage);
-
-		// Step 1: Extract components
-		byte[] encryptedData = new byte[];
-		buffer.get(encryptedData);
-
-		byte[] digitalSignature = new byte[];
-		buffer.get(digitalSignature);
-
-		byte[] hmacValue = new byte[];
-		buffer.get(hmacValue);
-
-		// Step 2: Verify HMAC
-		Mac hmac = Mac.getInstance("HmacSHA256");
-		hmac.init(hmacKey);
-		byte[] calculatedHmac = hmac.doFinal(encryptedData);
-		if (!MessageDigest.isEqual(hmacValue, calculatedHmac)) {
-			throw new SecurityException("HMAC verification failed");
-		}
-
-		// Step 3: Decrypt data
-		Cipher cipher = Cipher.getInstance("ECIES");
-		cipher.init(Cipher.DECRYPT_MODE, clientPrivateKey);
-		byte[] decryptedData = cipher.doFinal(encryptedData);
-
-		ByteBuffer decryptedBuffer = ByteBuffer.wrap(decryptedData);
-		// Extract data fields from decrypted buffer (e.g., request-confirmation, Nonce4+1, Nonce5, cryptoConfig)
-
-		// Step 4: Verify Digital Signature
-		Signature signature = Signature.getInstance("SHA256withECDSA");
-		signature.initVerify(serverPublicKey);
-		// Use the same data format sent by the server to verify
-		byte[] signedData = /* Combine request-confirmation, userID, Nonce3+1, Nonce4, cryptoConfig ;
-		signature.update(signedData);
-		if (!signature.verify(digitalSignature)) {
-			throw new SecurityException("Digital signature verification failed");
-		}
-
-		System.out.println("Message Type 4 processed successfully.");
-	}
-
- */
-
-
-
-
-/* 
-    private static String hashPassword(String password, String salt) throws NoSuchAlgorithmException, InvalidKeySpecException {
-        KeySpec spec = new PBEKeySpec(password.toCharArray(), salt.getBytes(), 65536, 128);
-        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-        byte[] hash = factory.generateSecret(spec).getEncoded();
-        return Base64.getEncoder().encodeToString(hash);
-    }
-
-    private static boolean verifyPassword(String password, String salt, String storedHash) throws NoSuchAlgorithmException, InvalidKeySpecException {
-        String newHash = hashPassword(password, salt);
-        return newHash.equals(storedHash);
-    }
-
-*/

@@ -120,29 +120,38 @@ public class ClientSHPPhase1 {
         out.write(hmac);
 
         // Step 5: Process Message 4
+        System.out.println("\n\nMessage 4");
+        int msgType4Size = 0;
         byte[] pubKeyClientHeader = in.readNBytes(headerSize);
         byte[] pubKeyClient = in.readNBytes(nbrBytesToRead(pubKeyClientHeader));
+        msgType4Size += pubKeyClient.length;
+        System.out.println("Public Key Client: " + Hex.toHexString(pubKeyClient));
 
         byte[] digitalSigServerHeader = in.readNBytes(headerSize);
         byte[] digitalSigServer = in.readNBytes(nbrBytesToRead(digitalSigServerHeader));
+        msgType4Size += digitalSigServer.length;
+        System.out.println("Digital Signature Server: " + Hex.toHexString(digitalSigServer));
 
         byte[] hmac4Header = in.readNBytes(headerSize);
         byte[] hmac4 = in.readNBytes(nbrBytesToRead(hmac4Header));
+        msgType4Size += hmac4.length;
+        System.out.println("HMAC4: " + Hex.toHexString(hmac4));
 
         byte[] pubKeyDecrypted = decryptWithPrivateKey(pubKeyClient, privateKey);
+        System.out.println("Decrypted Public Key: " + Hex.toHexString(pubKeyDecrypted));
         PublicKey publicKey = getPublicKey(serverPublicDetails.get("PublicKey"));
 
-        Map<String, byte[]> payloadType4 = getMsgType4Payload(msgType3Size, pubKeyDecrypted);
+        //Map<String, byte[]> payloadType4 = getMsgType4Payload(msgType4Size, pubKeyDecrypted);
 
         if (!verify(pubKeyDecrypted, digitalSigServer, publicKey)) {
             throw new SecurityException("Server signature verification failed.");
         }
 
-        String msgInHmac = getMsgInHmac4(fileName, nonce4, payloadType4.get("config"));
+        //String msgInHmac = getMsgInHmac4(fileName, nonce4, payloadType4.get("config"));
 
-        if (!validateHMAC(PBEHkey, msgInHmac.getBytes(), hmac4)) {
-            throw new SecurityException("Hmac verification failed.");
-        }
+        //if (!validateHMAC(PBEHkey, msgInHmac.getBytes(), hmac4)) {
+        //    throw new SecurityException("Hmac verification failed.");
+        //}
 
     }
 
@@ -152,6 +161,11 @@ public class ClientSHPPhase1 {
         return filename + ":" + Hex.encode(noncePlus1).toString() + ":" + config.toString();
     }
 
+    public static byte[] encryptWithClientPublicKey(byte[] data, PublicKey clientPublicKey) throws Exception {
+        Cipher cipher = Cipher.getInstance("ECIES");
+        cipher.init(Cipher.ENCRYPT_MODE, clientPublicKey);
+        return cipher.doFinal(data);
+    }
 
     private byte[] decryptWithPrivateKey(byte[] encryptedMessage, PrivateKey privateKey) throws Exception {
         Cipher cipher = Cipher.getInstance("ECIES");
@@ -160,14 +174,14 @@ public class ClientSHPPhase1 {
     }
 
     private static byte[] sign(String data, PrivateKey privateKey) throws Exception {
-        Signature signature = Signature.getInstance("SHA256withECDSA");
+        Signature signature = Signature.getInstance("SHA256withECDSA", "BC");
         signature.initSign(privateKey);
         signature.update(data.getBytes());
         return Hex.encode(signature.sign());
     }
 
     private static boolean verify(byte[] decryptedMsg, byte[] signature, PublicKey publicKey) throws Exception {
-        Signature sig = Signature.getInstance("SHA256withECDSA");
+        Signature sig = Signature.getInstance("SHA256withECDSA", "BC");
         sig.initVerify(publicKey);
         sig.update(decryptedMsg);
         return sig.verify(Hex.decode(signature));

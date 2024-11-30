@@ -145,6 +145,9 @@ public class ServerSHPPhase1 {
 
             // Step 5: Send Message 4
             //Prepare data for encryption with the client's public key
+
+            System.out.println("\n\nSending Message 4...");
+
             String requestConfirmation = "Request Confirmed";
             byte[] nonce4Plus1 = incrementNonce(receivedNonce4.getBytes());
             byte[] nonce5 = SecureRandom.getSeed(nonceSize);
@@ -168,12 +171,19 @@ public class ServerSHPPhase1 {
 
             //Construct the final message
             ByteArrayOutputStream messageStream = new ByteArrayOutputStream();
+            messageStream.write(createHeader("encryptedConfirmation", encryptedData.length));
             messageStream.write(encryptedData); // Ekpubclient
+            System.out.println("Encrypted Data: " + Hex.toHexString(encryptedData));
+            messageStream.write(createHeader("signatureConfirmation", signatureData.length));
             messageStream.write(signatureData); // DigitalSig
+            System.out.println("Signature Data: " + Hex.toHexString(signatureData));
+            messageStream.write(createHeader("hmacConfirmation", hmac4Value.length));
             messageStream.write(hmac4Value); // HMACkmac
+            System.out.println("HMAC Data: " + Hex.toHexString(hmac4Value));
 
             // Send the message to the client
             out.write(messageStream.toByteArray());
+            System.out.println(Hex.toHexString(messageStream.toByteArray()));
             System.out.println("Message Type 4 sent successfully.");
             /*
              * byte[] cryptoConfig = getConfig();
@@ -375,6 +385,12 @@ public class ServerSHPPhase1 {
         return cipher.doFinal(data);
     }
 
+    private byte[] decryptWithPrivateKey(byte[] encryptedMessage, PrivateKey privateKey) throws Exception {
+        Cipher cipher = Cipher.getInstance("ECIES");
+        cipher.init(Cipher.DECRYPT_MODE, privateKey);
+        return cipher.doFinal(encryptedMessage);
+    }
+
     private byte[] createRequestConfirmationData(String requestConfirmation, byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         outputStream.write(requestConfirmation.getBytes());
@@ -403,9 +419,30 @@ public class ServerSHPPhase1 {
     }
 
     private static byte[] sign(byte[] data, PrivateKey privateKey) throws Exception {
-        Signature signature = Signature.getInstance("SHA256withECDSA");
+        Signature signature = Signature.getInstance("SHA256withECDSA", "BC");
         signature.initSign(privateKey);
         signature.update(data);
         return Hex.encode(signature.sign());
+    }
+
+    private byte[] createHeader(String str, int len) {
+        // Ensure the string fits in 32 bytes
+        byte[] stringBytes = str.getBytes(StandardCharsets.UTF_8);
+        if (stringBytes.length > headerSize/2) {
+            throw new IllegalArgumentException("String is too long to fit in 32 bytes");
+        }
+
+        // Create a byte array of length 64
+        byte[] result = new byte[headerSize];
+
+        // Copy the string bytes into the first 32 bytes
+        System.arraycopy(stringBytes, 0, result, 0, stringBytes.length);
+
+        // Convert the integer to 4 bytes and put it in the second half
+        byte[] intBytes = intToByteArray(len);
+        System.arraycopy(intBytes, 0, result, headerSize/2, intBytes.length);
+
+        // The remaining bytes in both sections will be 0-filled by default
+        return result;
     }
 }

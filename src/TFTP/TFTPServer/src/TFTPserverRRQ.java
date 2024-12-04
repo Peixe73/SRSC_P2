@@ -19,11 +19,11 @@ class TFTPserverRRQ extends Thread {
 	protected String fileName;
 
 	// initialize read request
-	public TFTPserverRRQ(TFTPread request) throws TftpException {
+	public TFTPserverRRQ(TFTPread request, Map<String, String> cryptoConfig) throws TftpException {
 		try {
 			req = request;
 			//open new socket with random port num for tranfer
-			sock = new DSTPSocket();
+			sock = new DSTPSocket(cryptoConfig);
 			sock.setSoTimeout(1000);
 			fileName = request.fileName();
 

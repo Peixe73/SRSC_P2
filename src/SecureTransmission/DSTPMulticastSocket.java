@@ -1,6 +1,8 @@
 package SecureTransmission;
 
 import java.net.*;
+import java.util.Map;
+
 import SecureTransmission.DSTPSocket;
 
 
@@ -10,8 +12,8 @@ public class DSTPMulticastSocket extends DSTPSocket {
     private InetAddress groupAddress;
 
     // Constructor for Multicast with specific port and multicast address
-    public DSTPMulticastSocket(boolean isReceiver,int port, InetAddress multicastGroup) throws Exception {
-        super();
+    public DSTPMulticastSocket(Map<String, String> cryptoConfig, boolean isReceiver,int port, InetAddress multicastGroup) throws Exception {
+        super(cryptoConfig);
 		if (isReceiver)	{
 			multicastSocket = new MulticastSocket(port);
 		} else {

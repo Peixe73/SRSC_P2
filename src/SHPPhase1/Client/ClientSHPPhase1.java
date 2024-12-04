@@ -4,7 +4,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.FileReader;
+import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketAddress;
+import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -50,13 +53,23 @@ public class ClientSHPPhase1 {
     private String serverHost = "127.0.0.1";
     private Map<String, String> keyDetails;
     private Map<String, String> serverPublicDetails;
+    private Map<String, String> mapCryptoConfig;
     private int headerSize = 64;
     private int msgType3Size = 0;
     private int nonceSize = 16;
 
+    public ClientSHPPhase1(String userID, String password, String server, int tcpPort, String fileName, String udp_port)
+            throws Exception {
+        this.serverHost = server;
+        shpPhase1(userID, password, tcpPort, fileName, udp_port);
+    }
+
     public ClientSHPPhase1(String userID, String password, int tcpPort, String fileName, String udp_port)
             throws Exception {
+        shpPhase1(userID, password, tcpPort, fileName, udp_port);
+    }
 
+    private void shpPhase1(String userID, String password, int tcpPort, String fileName, String udp_port) throws Exception {
         Security.addProvider(new BouncyCastleProvider());
         this.keyDetails = readKeyDetails("SHPPhase1/Client/ClientEECKeyPair.sec");
         this.serverPublicDetails = readKeyDetails("SHPPhase1/Client/ServerEECPubKey.txt");
@@ -197,6 +210,31 @@ public class ClientSHPPhase1 {
 
         System.out.println("\nMessage 5 Sent Successfully.");
 
+        byte[] decodedCryptoConfig = Hex.decode(cryptoConfig);
+        this.mapCryptoConfig = parseConfigBytes(decodedCryptoConfig);
+        System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
+    }
+
+    public Map<String, String> getCryptoConfig() {
+        return mapCryptoConfig;
+    }
+
+    private Map<String, String> parseConfigBytes(byte[] configBytes) {
+        Map<String, String> config = new HashMap<>();
+        String content = new String(configBytes, StandardCharsets.UTF_8);
+    
+        // Split the content into lines
+        String[] lines = content.split("\\r?\\n");
+        for (String line : lines) {
+            if (line.trim().isEmpty()) continue; // Skip empty lines
+            String[] parts = line.split(":", 2); // Split only at the first colon
+            if (parts.length == 2) {
+                config.put(parts[0].trim(), parts[1].trim());
+            } else {
+                System.err.println("Skipping invalid line: " + line);
+            }
+        }
+        return config;
     }
 
     private String getMsgInHmac4(String filename, String nonce4plus1, String config) {

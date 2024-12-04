@@ -46,9 +46,14 @@ public class ServerSHPPhase1 {
     private int headerSize = 64;
     private int nonceSize = 16;
     private Map<String, String> keyDetails;
+    private Map<String, String> mapCryptoConfig;
+    private String filename = "";
+    private int tcpPort;
+    private String udpPort;
 
     public ServerSHPPhase1(int tcpPort) {
         try {
+            this.tcpPort = tcpPort;
             Security.addProvider(new BouncyCastleProvider());
             this.keyDetails = readKeyDetails("SHPPhase1/Server/ServerEECKeyPair.sec");
             // Step 1: Accept a TCP connection
@@ -109,11 +114,11 @@ public class ServerSHPPhase1 {
             System.out.println("Decrypted Message: " + decryptedMsg);
 
             String[] msgSplit = decryptedMsg.split("\\|\\|");
-            String filename = msgSplit[0];
+            this.filename = msgSplit[0];
             String receivedUserID = msgSplit[1];
             String nonce3Plus1 = msgSplit[2];
             String receivedNonce4 = msgSplit[3];
-            String udpPort = msgSplit[4];
+            this.udpPort = msgSplit[4];
 
             // Validate userID
             if (!receivedUserID.equals(user.getUserId())) {
@@ -230,9 +235,56 @@ public class ServerSHPPhase1 {
 
             System.out.println("\nMessage 5 Processed Successfully.");
 
+            this.mapCryptoConfig = parseConfigBytes(cryptoConfig);
+            System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
+
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    public Map<String, String> getCryptoConfig() {
+        return mapCryptoConfig;
+    }
+
+    public String getFilename() {
+        return filename;
+    }
+
+    public int getPort() {
+        return tcpPort;
+    }
+
+    public String getHostName() {
+        String[] tmp = udpPort.split(":");
+        return tmp[0];
+    }
+
+    public int getIpAddress() {
+        String[] tmp = udpPort.split(":");
+        return Integer.parseInt(tmp[1]);
+    }
+
+    public String getUdpPort() {
+        return udpPort;
+    }
+
+    private Map<String, String> parseConfigBytes(byte[] configBytes) {
+        Map<String, String> config = new HashMap<>();
+        String content = new String(configBytes, StandardCharsets.UTF_8);
+    
+        // Split the content into lines
+        String[] lines = content.split("\\r?\\n");
+        for (String line : lines) {
+            if (line.trim().isEmpty()) continue; // Skip empty lines
+            String[] parts = line.split(":", 2); // Split only at the first colon
+            if (parts.length == 2) {
+                config.put(parts[0].trim(), parts[1].trim());
+            } else {
+                System.err.println("Skipping invalid line: " + line);
+            }
+        }
+        return config;
     }
 
     private String getMsgInHmac3(String filename, String userId, String nonce3, String nonce4, String udp_port) {

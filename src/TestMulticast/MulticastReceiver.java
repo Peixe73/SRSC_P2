@@ -22,7 +22,9 @@ public class MulticastReceiver {
 	System.exit(0) ;
     }
 
-	DSTPMulticastSocket rs = new DSTPMulticastSocket(true, port, group);
+    Map<String, String> cryptoConfig = new HashMap<>();
+
+	DSTPMulticastSocket rs = new DSTPMulticastSocket(cryptoConfig ,true, port, group);
 
     rs.joinGroup();
 

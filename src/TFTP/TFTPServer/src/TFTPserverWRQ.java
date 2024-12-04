@@ -21,10 +21,10 @@ class TFTPserverWRQ extends Thread {
 	protected String fileName;
 
 	// Initialize read request
-	public TFTPserverWRQ(TFTPwrite request) throws TftpException {
+	public TFTPserverWRQ(TFTPwrite request, Map<String, String> cryptoConfig) throws TftpException {
 		try {
 			req = request;
-			sock = new DSTPSocket(); // new port for transfer
+			sock = new DSTPSocket(cryptoConfig); // new port for transfer
 			sock.setSoTimeout(1000);
 
 			host = request.getAddress();

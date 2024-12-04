@@ -27,7 +27,9 @@ public class MulticastSender {
 	System.exit(0) ;
     }
 
-    DSTPMulticastSocket ms = new DSTPMulticastSocket(false, port, group);
+    Map<String, String> cryptoConfig = new HashMap<>();
+
+    DSTPMulticastSocket ms = new DSTPMulticastSocket(cryptoConfig, false, port, group);
     do {
         String msgsecret="top secret message, sent on: ";
         String msgdate = new Date().toString();

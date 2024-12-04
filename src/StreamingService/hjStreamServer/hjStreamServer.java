@@ -29,16 +29,17 @@ class hjStreamServer {
 		}
 
 		ServerSHPPhase1 server = new ServerSHPPhase1(9000);
+		//server.getConfig();
 
 		int size;
 		int count = 0;
 		long time;
-		DataInputStream g = new DataInputStream(new FileInputStream(args[0]));
+		DataInputStream g = new DataInputStream(new FileInputStream(server.getFilename()));
 		byte[] buff = new byte[4 * 1024];
-		InetSocketAddress addr = new InetSocketAddress(args[1], Integer.parseInt(args[2]));
+		InetSocketAddress addr = new InetSocketAddress(server.getHostName(), server.getIpAddress());
 		
 		// para unicast
-		DSTPSocket s = new DSTPSocket();
+		DSTPSocket s = new DSTPSocket(server.getCryptoConfig());
 
 		// para multicast
 		//DSTPMulticastSocket s = new DSTPMulticastSocket(false, addr.getPort(), addr.getAddress());

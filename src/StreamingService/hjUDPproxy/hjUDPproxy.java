@@ -24,7 +24,7 @@ import SecureTransmission.DSTPSocket;
 
 class hjUDPproxy {
     public static void main(String[] args) throws Exception {
-        if (args.length != 6) {
+        if (args.length != 7) {
             System.out.println(args.length);
             /*
             System.out.println("Use: hjUDPproxy <endpoint1> <endpoint2>");
@@ -39,11 +39,12 @@ class hjUDPproxy {
 
         String username = args[0]; 
         String password = args[1];
-        String tcpPort = args[2];
-        String movie = args[3];
-        String udpPort = args[4];
-        String destinations = args[5];
-        ClientSHPPhase1 client = new ClientSHPPhase1(username, password, Integer.parseInt(tcpPort), movie, udpPort);
+        String server = args[2];
+        String tcpPort = args[3];
+        String movie = args[4];
+        String udpPort = args[5];
+        String destinations = args[6];
+        ClientSHPPhase1 client = new ClientSHPPhase1(username, password, server, Integer.parseInt(tcpPort), movie, udpPort);
         //String remote = args[0]; // receive mediastream from this rmote endpoint
         //String destinations = args[1]; // resend mediastream to this destination endpoint
 
@@ -60,7 +61,7 @@ class hjUDPproxy {
         // uncomment the following line
 
         // para unicast
-        DSTPSocket inSocket = new DSTPSocket(inSocketAddress);
+        DSTPSocket inSocket = new DSTPSocket(client.getCryptoConfig(), inSocketAddress);
 
         // para multicast
         /*

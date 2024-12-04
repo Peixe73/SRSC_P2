@@ -4,6 +4,7 @@ import java.net.*;
 import java.io.*;
 import java.util.*;
 
+import SHPPhase1.Server.ServerSHPPhase1;
 import SecureTransmission.DSTPSocket;
 import TFTP.TFTPServer.src.TFTPpacket;
 
@@ -12,8 +13,9 @@ public class TFTPServer {
 	public static void main(String argv[]) throws Exception {
 		try {
 			//use port 6973
+			ServerSHPPhase1 server = new ServerSHPPhase1(Integer.parseInt(argv[0]));
 			SocketAddress sa = new InetSocketAddress(6973);
-			DSTPSocket sock = new DSTPSocket(sa);
+			DSTPSocket sock = new DSTPSocket(server.getCryptoConfig(), sa);
 			System.out.println("Server Ready.  Port:  " + sock.getLocalPort());
 
 			// Listen for requests
@@ -22,12 +24,12 @@ public class TFTPServer {
 				// receive read request
 				if (in instanceof TFTPread) {
 					System.out.println("Read Request from " + in.getAddress());
-					TFTPserverRRQ r = new TFTPserverRRQ((TFTPread) in);
+					TFTPserverRRQ r = new TFTPserverRRQ((TFTPread) in, server.getCryptoConfig());
 				}
 				// receive write request
 				else if (in instanceof TFTPwrite) {
 					System.out.println("Write Request from " + in.getAddress());
-					TFTPserverWRQ w = new TFTPserverWRQ((TFTPwrite) in);
+					TFTPserverWRQ w = new TFTPserverWRQ((TFTPwrite) in, server.getCryptoConfig());
 				}
 			}
 		} catch (SocketException e) {

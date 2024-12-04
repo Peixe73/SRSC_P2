@@ -35,18 +35,18 @@ public class DSTPSocket extends DatagramSocket {
 	private Map<Integer, Boolean> recvFrames;
 
 	// Constructor to initialize DSTPSocket and cryptographic parameters
-	public DSTPSocket() throws Exception {
-		constructor();
+	public DSTPSocket(Map<String, String> cryptoConfig) throws Exception {
+		constructor(cryptoConfig);
 	}
 
-	public DSTPSocket(SocketAddress inAdr) throws Exception {
+	public DSTPSocket(Map<String, String> cryptoConfig, SocketAddress inAdr) throws Exception {
 		super(inAdr);
-		constructor();
+		constructor(cryptoConfig);
 	}
 
-	private void constructor() throws Exception {
+	private void constructor(Map<String, String> cryptoConfig) throws Exception {
 		Security.addProvider(new BouncyCastleProvider());
-		this.configMap = getConfig();
+		this.configMap = cryptoConfig;
 		String encKey = configMap.get("SYMMETRIC_KEY");
 		String encryptionAlgorithm = configMap.get("CONFIDENTIALITY");
 		integrity = configMap.get("INTEGRITY");

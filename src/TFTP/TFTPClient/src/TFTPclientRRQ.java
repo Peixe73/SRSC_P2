@@ -6,6 +6,7 @@ import java.io.*;
 import java.util.*;
 import java.util.zip.Checksum;
 
+import SHPPhase1.Client.ClientSHPPhase1;
 import SecureTransmission.DSTPSocket;
 
 class TFTPclientRRQ {
@@ -13,13 +14,14 @@ class TFTPclientRRQ {
 	protected String fileName;
 	protected String dataMode;
 
-	public TFTPclientRRQ(InetAddress ip, String name, String mode) throws Exception {
+	public TFTPclientRRQ(String username, String password, String tcpPort, InetAddress ip, String name, String mode) throws Exception {
 		server = ip;
 		fileName = name;
 		dataMode = mode;
 
 		try {// Create socket and open output file
-			DSTPSocket sock = new DSTPSocket();
+			ClientSHPPhase1 client = new ClientSHPPhase1(username, password, Integer.parseInt(tcpPort), fileName, ip.getHostAddress());
+			DSTPSocket sock = new DSTPSocket(client.getCryptoConfig());
 			sock.setSoTimeout(2000); // set time out to 2s
 
 			FileOutputStream outFile = new FileOutputStream("../src/TFTP/TFTPClient/"+fileName); //parent folder

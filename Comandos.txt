@@ -32,10 +32,10 @@ java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjStreamServer/hj
 java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" StreamingService/hjUDPProxy/hjUDPproxy.java user1@example.com milhoDescascado 127.0.0.1 9000 .\StreamingService\hjStreamServer\movies\monsters.dat 127.0.0.1:10000  127.0.0.1:8888
 
 TFTP______________________________________________________________
-java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 9000 127.0.0.1 R PinguSmall.png
-java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 9000 127.0.0.1 R server1.jpg
-java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 9000 127.0.0.1 R server2.txt netascii
-java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 9000 127.0.0.1 W client1.jpg
-java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 9000 127.0.0.1 W client2.pdf
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 127.0.0.1 9000 R PinguSmall.png
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 127.0.0.1 9000 R server1.jpg
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 127.0.0.1 9000 R server2.txt netascii
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 127.0.0.1 9000 W client1.jpg
+java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPClient.src.TFTPClient user1@example.com milhoDescascado 127.0.0.1 9000 W client2.pdf
 
 java -cp ".;..\lib\bcprov-jdk18on-1.78.1.jar" TFTP.TFTPServer.src.TFTPServer 9000

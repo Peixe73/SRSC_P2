@@ -12,6 +12,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.Key;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
@@ -33,6 +34,7 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.PBEParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -106,10 +108,14 @@ public class ServerSHPPhase1 {
             System.out.println("HMAC: " + Hex.toHexString(hmac));
             // Decrypt and verify data using server cryptographic parameters
 
-            byte[] PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes());
+            Key PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes());
 
             String ciphertext = Hex.toHexString(encryptedPassword);
-            String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, nonce1);
+
+            int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
+            System.out.println("Nonce2Int: " + nonce2AsInt);
+            
+            String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, nonce1, nonce2AsInt);
 
             System.out.println("Decrypted Message: " + decryptedMsg);
 
@@ -347,15 +353,6 @@ public class ServerSHPPhase1 {
         return keyDetails;
     }
 
-    private static Cipher createPBECipher(String password, byte[] salt, int mode) throws Exception {
-        PBEKeySpec pbeKeySpec = new PBEKeySpec(password.toCharArray(), salt, 10000, 256);
-        SecretKeyFactory keyFactory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-        SecretKey pbeKey = keyFactory.generateSecret(pbeKeySpec);
-
-        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        cipher.init(mode, new SecretKeySpec(pbeKey.getEncoded(), "AES"), new IvParameterSpec(new byte[16]));
-        return cipher;
-    }
 
     public static PublicKey getPublicKey(String publicKeyString) throws Exception {
         byte[] publicKeyBytes = Hex.decode(publicKeyString);
@@ -378,30 +375,28 @@ public class ServerSHPPhase1 {
         return new SecretKeySpec(tmp.getEncoded(), "HmacSHA256");
     }
 
-    public static byte[] derivePBEHKey(String password, byte[] salt) throws Exception {
+    public static Key derivePBEHKey(String password, byte[] salt) throws Exception {
         PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 65356, 256);
-        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-        return factory.generateSecret(spec).getEncoded();
+        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
+        return factory.generateSecret(spec);
     }
 
-    public static byte[] encryptPBEH(String plaintext, byte[] key, byte[] iv) throws Exception {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
-        IvParameterSpec ivSpec = new IvParameterSpec(iv);
-        cipher.init(Cipher.ENCRYPT_MODE, secretKeySpec, ivSpec);
+    public static byte[] encryptPBEH(String plaintext, Key key, byte[] salt, int iterationCount) throws Exception {
+        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
+        PBEParameterSpec pbeSpec =new PBEParameterSpec(salt, iterationCount);
+        cipher.init(Cipher.ENCRYPT_MODE, key, pbeSpec);
         byte[] ciphertext = cipher.doFinal(plaintext.getBytes());
         System.out.println("Encrypting: " + plaintext);
         System.out.println("Ciphertext: " + ciphertext);
         return ciphertext;
     }
 
-    public static String decryptPBEH(String ciphertext, byte[] key, byte[] iv) throws Exception {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        SecretKeySpec secretKeySpec = new SecretKeySpec(key, "AES");
-        IvParameterSpec ivSpec = new IvParameterSpec(iv);
+    public static String decryptPBEH(String ciphertext, Key key, byte[] salt, int iterationCount) throws Exception {
+        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
+        PBEParameterSpec pbeSpec =new PBEParameterSpec(salt, iterationCount);
         System.out.println("Decrypting: " + ciphertext);
         System.out.println("CipherText: " + Hex.decode(ciphertext));
-        cipher.init(Cipher.DECRYPT_MODE, secretKeySpec, ivSpec);
+        cipher.init(Cipher.DECRYPT_MODE, key, pbeSpec);
         byte[] plaintext = cipher.doFinal(Hex.decode(ciphertext));
         return new String(plaintext);
     }
@@ -441,16 +436,19 @@ public class ServerSHPPhase1 {
         return sig.verify(Hex.decode(signature));
     }
 
-    private byte[] computeHMAC(byte[] msg, byte[] key) throws Exception {
+    private byte[] computeHMAC(byte[] msg, Key key) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
-        SecretKeySpec secretKeySpec = new SecretKeySpec(key, "HmacSHA256");
+        byte[] keyEncoded = key.getEncoded();
+        SecretKeySpec secretKeySpec = new SecretKeySpec(keyEncoded, "HmacSHA256");
         mac.init(secretKeySpec);
         byte[] hmac = mac.doFinal(msg);
         return Hex.encode(hmac);
     }
 
-    public static boolean validateHMAC(byte[] key, byte[] message, byte[] receivedHMAC) throws Exception {
-        SecretKeySpec keySpec = new SecretKeySpec(key, "HmacSHA256");
+
+    public static boolean validateHMAC(Key key, byte[] message, byte[] receivedHMAC) throws Exception {
+        byte[] keyEncoded = key.getEncoded();
+        SecretKeySpec keySpec = new SecretKeySpec(keyEncoded, "HmacSHA256");
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(keySpec);
         byte[] computedHMAC = mac.doFinal(message);

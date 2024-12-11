@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 import javax.sound.midi.SysexMessage;
 
 import SHPPhase1.Client.ClientSHPPhase1;
+import SHPPhase2.Client.ClientSHPPhase2;
 import SecureTransmission.DSTPMulticastSocket;
 import SecureTransmission.DSTPSocket;
 
@@ -44,7 +45,7 @@ class hjUDPproxy {
         String movie = args[4];
         String udpPort = args[5];
         String destinations = args[6];
-        ClientSHPPhase1 client = new ClientSHPPhase1(username, password, server, Integer.parseInt(tcpPort), movie, udpPort);
+        ClientSHPPhase2 client = new ClientSHPPhase2(username, password, server, Integer.parseInt(tcpPort), movie, udpPort);
         //String remote = args[0]; // receive mediastream from this rmote endpoint
         //String destinations = args[1]; // resend mediastream to this destination endpoint
 

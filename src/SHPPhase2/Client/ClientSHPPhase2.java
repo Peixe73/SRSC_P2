@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -105,36 +107,56 @@ public class ClientSHPPhase2 {
 
         PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
 
-        Key PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes());
-
         int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
-        System.out.println("Nonce2Int: " + nonce2AsInt);
+        nonce2AsInt = Math.abs(nonce2AsInt);
+        nonce2AsInt = nonce2AsInt / 65536;
+        System.out.println("\nNonce2Int: " + nonce2AsInt);
 
-        byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, nonce1, nonce2AsInt);
+        Key PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes(), nonce2AsInt);
+
+        byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, u.getSalt().getBytes(), nonce2AsInt);
         byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
         this.msgType3Size += encryptedPassword.length;
 
-        byte[] signature = sign(msg, privateKey);
+        KeyPairGenerator keyGen = KeyPairGenerator.getInstance("DH", "BC");
+        keyGen.initialize(2048);
+        KeyPair clientPair = keyGen.generateKeyPair();
+        PrivateKey clientPrivKey = clientPair.getPrivate();
+        PublicKey clientPubKey = clientPair.getPublic();
+        byte[] ydhClient = clientPubKey.getEncoded();
+        byte[] ydhClientHeader = createHeader("ydhClient", ydhClient.length);
+        this.msgType3Size += ydhClient.length;
+
+        String msgWithDH = msg + "||" + Hex.toHexString(ydhClient);
+        System.out.println("\nMsgWithDH: " + msgWithDH);
+
+        byte[] signature = sign(msgWithDH, privateKey);
         byte[] signatureHeader = createHeader("signature", signature.length);
         this.msgType3Size += signature.length;
 
-        byte[] hmac = computeHMAC(msg.getBytes(), PBEHkey);
+
+        byte[] hmac = computeHMAC(msgWithDH.getBytes(), PBEHkey);
         byte[] hmacHeader = createHeader("hmac", hmac.length);
         this.msgType3Size += hmac.length;
 
-        System.out.println("Encrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
+        System.out.println("\nEncrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
         out.write(encryptedPasswordHeader);
-        System.out.println("Encrypted Password: " + Hex.toHexString(encryptedPassword));
+        System.out.println("\nEncrypted Password: " + Hex.toHexString(encryptedPassword));
         out.write(encryptedPassword);
 
-        System.out.println("Signature Header: " + Hex.toHexString(signatureHeader));
+        System.out.println("\nYDH Client Header: " + Hex.toHexString(ydhClientHeader));
+        out.write(ydhClientHeader);
+        System.out.println("\nYDH Client: " + Hex.toHexString(ydhClient));
+        out.write(ydhClient);
+
+        System.out.println("\nSignature Header: " + Hex.toHexString(signatureHeader));
         out.write(signatureHeader);
-        System.out.println("Signature: " + Hex.toHexString(signature));
+        System.out.println("\nSignature: " + Hex.toHexString(signature));
         out.write(signature);
 
-        System.out.println("HMAC Header: " + Hex.toHexString(hmacHeader));
+        System.out.println("\nHMAC Header: " + Hex.toHexString(hmacHeader));
         out.write(hmacHeader);
-        System.out.println("HMAC: " + Hex.toHexString(hmac));
+        System.out.println("\nHMAC: " + Hex.toHexString(hmac));
         out.write(hmac);
 
         // Step 5: Process Message 4
@@ -276,8 +298,8 @@ public class ClientSHPPhase2 {
         return encryptPBEH(msg, key, salt, iterationCount);
     }
 
-    public static Key derivePBEHKey(String password, byte[] salt) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 65356, 256);
+    public static Key derivePBEHKey(String password, byte[] salt, int iterationCount) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterationCount, 256);
         SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
         return factory.generateSecret(spec);
     }

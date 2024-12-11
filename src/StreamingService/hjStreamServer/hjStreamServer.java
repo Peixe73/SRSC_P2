@@ -11,6 +11,7 @@ import java.io.*;
 import java.net.*;
 
 import SHPPhase1.Server.ServerSHPPhase1;
+import SHPPhase2.Server.ServerSHPPhase2;
 import SecureTransmission.DSTPMulticastSocket;
 import SecureTransmission.DSTPSocket;
 
@@ -28,7 +29,7 @@ class hjStreamServer {
 			System.exit(-1);
 		}
 
-		ServerSHPPhase1 server = new ServerSHPPhase1(9000);
+		ServerSHPPhase2 server = new ServerSHPPhase2(9000);
 		//server.getConfig();
 
 		int size;

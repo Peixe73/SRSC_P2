@@ -108,12 +108,14 @@ public class ServerSHPPhase1 {
             System.out.println("HMAC: " + Hex.toHexString(hmac));
             // Decrypt and verify data using server cryptographic parameters
 
-            Key PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes());
+            int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
+            nonce2AsInt = Math.abs(nonce2AsInt);
+            nonce2AsInt = nonce2AsInt / 65536;
+            System.out.println("Nonce2Int: " + nonce2AsInt);
+
+            Key PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes(), nonce2AsInt);
 
             String ciphertext = Hex.toHexString(encryptedPassword);
-
-            int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
-            System.out.println("Nonce2Int: " + nonce2AsInt);
             
             String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, user.getSalt().getBytes(), nonce2AsInt);
 
@@ -375,8 +377,8 @@ public class ServerSHPPhase1 {
         return new SecretKeySpec(tmp.getEncoded(), "HmacSHA256");
     }
 
-    public static Key derivePBEHKey(String password, byte[] salt) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 65356, 256);
+    public static Key derivePBEHKey(String password, byte[] salt, int iterationCount) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterationCount, 256);
         SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
         return factory.generateSecret(spec);
     }

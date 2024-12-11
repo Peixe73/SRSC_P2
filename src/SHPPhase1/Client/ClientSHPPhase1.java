@@ -105,10 +105,12 @@ public class ClientSHPPhase1 {
 
         PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
 
-        Key PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes());
-
         int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
+        nonce2AsInt = Math.abs(nonce2AsInt);
+        nonce2AsInt = nonce2AsInt / 65536;
         System.out.println("Nonce2Int: " + nonce2AsInt);
+
+        Key PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes(), nonce2AsInt);
 
         byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, u.getSalt().getBytes(), nonce2AsInt);
         byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
@@ -276,8 +278,8 @@ public class ClientSHPPhase1 {
         return encryptPBEH(msg, key, salt, iterationCount);
     }
 
-    public static Key derivePBEHKey(String password, byte[] salt) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 65356, 256);
+    public static Key derivePBEHKey(String password, byte[] salt, int iterationCount) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterationCount, 256);
         SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
         return factory.generateSecret(spec);
     }

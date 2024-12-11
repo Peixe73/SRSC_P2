@@ -85,7 +85,7 @@ public class ServerSHPPhase2 {
             byte[] nonce1 = SecureRandom.getSeed(nonceSize);
             byte[] nonce2 = SecureRandom.getSeed(nonceSize);
             byte[] nonce3 = SecureRandom.getSeed(nonceSize);
-            System.out.println("Nonces: " + Hex.toHexString(nonce1) + ", " + Hex.toHexString(nonce2) + ", "
+            System.out.println("\nNonces: " + Hex.toHexString(nonce1) + ", " + Hex.toHexString(nonce2) + ", "
                     + Hex.toHexString(nonce3));
             out.write(nonce1);
             out.write(nonce2);
@@ -93,29 +93,36 @@ public class ServerSHPPhase2 {
 
             // Step 4: Process Message 3
             byte[] encryptedPasswordHeader = in.readNBytes(headerSize);
-            System.out.println("Encrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
+            System.out.println("\nEncrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
             byte[] encryptedPassword = in.readNBytes(nbrBytesToRead(encryptedPasswordHeader));
-            System.out.println("Encrypted Password: " + Hex.toHexString(encryptedPassword));
+            System.out.println("\nEncrypted Password: " + Hex.toHexString(encryptedPassword));
+
+            byte[] ydhClientHeader = in.readNBytes(headerSize);
+            System.out.println("\nYDH Client Header: " + Hex.toHexString(ydhClientHeader));
+            byte[] ydhClient = in.readNBytes(nbrBytesToRead(ydhClientHeader));
+            System.out.println("\nYDH Client: " + Hex.toHexString(ydhClient));
 
             byte[] signatureHeader = in.readNBytes(headerSize);
-            System.out.println("Signature Header: " + Hex.toHexString(signatureHeader));
+            System.out.println("\nSignature Header: " + Hex.toHexString(signatureHeader));
             byte[] signature = in.readNBytes(nbrBytesToRead(signatureHeader));
-            System.out.println("Signature: " + Hex.toHexString(signature));
+            System.out.println("\nSignature: " + Hex.toHexString(signature));
 
             byte[] hmacHeader = in.readNBytes(headerSize);
-            System.out.println("HMAC Header: " + Hex.toHexString(hmacHeader));
+            System.out.println("\nHMAC Header: " + Hex.toHexString(hmacHeader));
             byte[] hmac = in.readNBytes(nbrBytesToRead(hmacHeader));
-            System.out.println("HMAC: " + Hex.toHexString(hmac));
+            System.out.println("\nHMAC: " + Hex.toHexString(hmac));
             // Decrypt and verify data using server cryptographic parameters
 
-            Key PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes());
+            int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
+            nonce2AsInt = Math.abs(nonce2AsInt);
+            nonce2AsInt = nonce2AsInt / 65536;
+            System.out.println("\nNonce2Int: " + nonce2AsInt);
+
+            Key PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes(), nonce2AsInt);
 
             String ciphertext = Hex.toHexString(encryptedPassword);
-
-            int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
-            System.out.println("Nonce2Int: " + nonce2AsInt);
             
-            String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, nonce1, nonce2AsInt);
+            String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, user.getSalt().getBytes(), nonce2AsInt);
 
             System.out.println("Decrypted Message: " + decryptedMsg);
 
@@ -139,6 +146,9 @@ public class ServerSHPPhase2 {
                 throw new SecurityException("Nonce3+1 mismatch");
             }
 
+            decryptedMsg = decryptedMsg + "||" + Hex.toHexString(ydhClient);
+            System.out.println("\nMsgWithDH: " + decryptedMsg);
+
             // Verify the digital signature
             PublicKey clientPublicKey = getPublicKey(clientPublicKeyString);
             if (!verify(decryptedMsg.getBytes("UTF-8"), signature, clientPublicKey)) {
@@ -147,6 +157,7 @@ public class ServerSHPPhase2 {
             System.out.println("Digital Signature verified successfully.");
 
             String msgInHmac = getMsgInHmac3(filename, receivedUserID, nonce3Plus1, receivedNonce4, udpPort);
+            msgInHmac = msgInHmac + "||" + Hex.toHexString(ydhClient);
             System.out.println("Message in HMAC: " + msgInHmac);
 
             // Validate HMAC
@@ -375,8 +386,8 @@ public class ServerSHPPhase2 {
         return new SecretKeySpec(tmp.getEncoded(), "HmacSHA256");
     }
 
-    public static Key derivePBEHKey(String password, byte[] salt) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 65356, 256);
+    public static Key derivePBEHKey(String password, byte[] salt, int iterationCount) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterationCount, 256);
         SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
         return factory.generateSecret(spec);
     }

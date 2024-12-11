@@ -110,7 +110,7 @@ public class ClientSHPPhase1 {
         int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
         System.out.println("Nonce2Int: " + nonce2AsInt);
 
-        byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, nonce1, nonce2AsInt);
+        byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, u.getSalt().getBytes(), nonce2AsInt);
         byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
         this.msgType3Size += encryptedPassword.length;
 

@@ -115,7 +115,7 @@ public class ServerSHPPhase1 {
             int nonce2AsInt = ByteBuffer.wrap(nonce2).getInt();
             System.out.println("Nonce2Int: " + nonce2AsInt);
             
-            String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, nonce1, nonce2AsInt);
+            String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, user.getSalt().getBytes(), nonce2AsInt);
 
             System.out.println("Decrypted Message: " + decryptedMsg);
 

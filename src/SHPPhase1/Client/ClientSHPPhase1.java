@@ -19,6 +19,7 @@ import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.security.Signature;
+import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.KeySpec;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -30,6 +31,7 @@ import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.PBEParameterSpec;
@@ -197,12 +199,47 @@ public class ClientSHPPhase1 {
         String message5Payload = go + "||" + Hex.toHexString(nonce5plus1);
         System.out.println("\nMessage 5 Payload: " + message5Payload);
 
+        byte[] decodedCryptoConfig = Hex.decode(cryptoConfig);
+        this.mapCryptoConfig = parseConfigBytes(decodedCryptoConfig);
+        System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
+
         // Step 6.2: Encrypt the payload with the server's public key
-        byte[] encryptedMessage5Payload = encryptWithClientPublicKey(message5Payload.getBytes(), publicKey);
+        //byte[] encryptedMessage5Payload = encryptWithClientPublicKey(message5Payload.getBytes(), publicKey);
+        String encKey = mapCryptoConfig.get("SYMMETRIC_KEY");
+		String encryptionAlgorithm = mapCryptoConfig.get("CONFIDENTIALITY");
+		String integrity = mapCryptoConfig.get("INTEGRITY");
+        String rawIV = mapCryptoConfig.get("IV");
+        SecretKeySpec encryptionKey = new SecretKeySpec(hexStringToByteArray(encKey), encryptionAlgorithm.split("/")[0]);
+		Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
+        SecretKeySpec hmacKey = null;
+        Mac mac = null;
+        MessageDigest digest = null;
+        if (integrity.equals("HMAC")) {
+			String macAlgorithm = mapCryptoConfig.get("MAC");
+			String macKey = mapCryptoConfig.get("MACKEY");
+			hmacKey = new SecretKeySpec(hexStringToByteArray(macKey), macAlgorithm);
+			mac = Mac.getInstance(macAlgorithm);
+			mac.init(hmacKey);
+		} else if (integrity.equals("H")) {
+			try {
+				String HAlgorithm = mapCryptoConfig.get("H");
+				digest = MessageDigest.getInstance(HAlgorithm);
+			} catch (NoSuchAlgorithmException e) {
+				throw new RuntimeException(e);
+			}
+		}
+        byte[] encryptedMessage5Payload = encryptWithSharedKey(cipher, message5Payload.getBytes(), encryptionAlgorithm, encryptionKey, rawIV);
         byte[] encryptedPayloadHeader = createHeader("encryptedPayload", encryptedMessage5Payload.length);
 
         // Step 6.3: Generate HMAC for the encrypted payload
-        byte[] message5HMAC = computeHMAC(encryptedMessage5Payload, PBEHkey);
+        //byte[] message5HMAC = computeHMAC(encryptedMessage5Payload, PBEHkey);
+        byte[] message5HMAC = null;
+        if (mac != null) {
+            message5HMAC = mac.doFinal(encryptedMessage5Payload);
+        } else {
+            message5HMAC = digest.digest(encryptedMessage5Payload);
+        }
+        message5HMAC = Hex.encode(message5HMAC);
         byte[] hmacHeaderSyncronization = createHeader("hmac", message5HMAC.length);
 
         // Step 6.4: Send Message 5
@@ -216,10 +253,6 @@ public class ClientSHPPhase1 {
         out.write(message5HMAC);
 
         System.out.println("\nMessage 5 Sent Successfully.");
-
-        byte[] decodedCryptoConfig = Hex.decode(cryptoConfig);
-        this.mapCryptoConfig = parseConfigBytes(decodedCryptoConfig);
-        System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
     }
 
     public Map<String, String> getCryptoConfig() {
@@ -452,5 +485,43 @@ public class ClientSHPPhase1 {
 
         return byteArrayToInt(intBytes);
     }
+
+    public byte[] encryptWithSharedKey(Cipher cipher, byte[] data, String encryptionAlgorithm, SecretKeySpec encryptionKey, String rawIV) throws Exception {
+        String[] cipherConf = encryptionAlgorithm.split("/");
+        AlgorithmParameterSpec params = null;
+        String paramType = cipherConf[1];
+        if (paramType.equals("GCM")) {
+            params = getGCMParams(rawIV);
+        } else {
+            params = getStandardParams(rawIV);
+        }
+        if (paramType.equals("ECB"))
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey);
+        else
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey, params);
+        return cipher.doFinal(data);
+    }
+
+	private AlgorithmParameterSpec getStandardParams(String rawIV) {
+		IvParameterSpec ivParameterSpec = new IvParameterSpec(hexStringToByteArray(rawIV));
+		return ivParameterSpec;
+	}
+
+	private GCMParameterSpec getGCMParams(String rawIV) {
+		byte[] iv = hexStringToByteArray(rawIV);
+		GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(128, iv);
+		return gcmParameterSpec;
+	}
+
+    public static byte[] hexStringToByteArray(String hex) {
+		int length = hex.length();
+		byte[] byteArray = new byte[(length / 2)];
+
+		for (int i = 0; i < length; i += 2) {
+			byteArray[i
+					/ 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4) + Character.digit(hex.charAt(i + 1), 16));
+		}
+		return byteArray;
+	}
 
 }

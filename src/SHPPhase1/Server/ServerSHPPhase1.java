@@ -15,11 +15,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.security.Signature;
+import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
@@ -203,6 +205,34 @@ public class ServerSHPPhase1 {
 
             System.out.println("\n\nProcessing Message 5...");
 
+            this.mapCryptoConfig = parseConfigBytes(cryptoConfig);
+            System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
+
+            String encKey = mapCryptoConfig.get("SYMMETRIC_KEY");
+            String encryptionAlgorithm = mapCryptoConfig.get("CONFIDENTIALITY");
+            String integrity = mapCryptoConfig.get("INTEGRITY");
+            String rawIV = mapCryptoConfig.get("IV");
+            SecretKeySpec encryptionKey = new SecretKeySpec(hexStringToByteArray(encKey),
+                    encryptionAlgorithm.split("/")[0]);
+            Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
+            SecretKeySpec hmacKey = null;
+            Mac mac = null;
+            MessageDigest digest = null;
+            if (integrity.equals("HMAC")) {
+                String macAlgorithm = mapCryptoConfig.get("MAC");
+                String macKey = mapCryptoConfig.get("MACKEY");
+                hmacKey = new SecretKeySpec(hexStringToByteArray(macKey), macAlgorithm);
+                mac = Mac.getInstance(macAlgorithm);
+                mac.init(hmacKey);
+            } else if (integrity.equals("H")) {
+                try {
+                    String HAlgorithm = mapCryptoConfig.get("H");
+                    digest = MessageDigest.getInstance(HAlgorithm);
+                } catch (NoSuchAlgorithmException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+
             byte[] encryptedAckHeader = in.readNBytes(headerSize);
             int encryptedAckLength = nbrBytesToRead(encryptedAckHeader);
             byte[] encryptedAckPayload = in.readNBytes(encryptedAckLength);
@@ -213,15 +243,36 @@ public class ServerSHPPhase1 {
             byte[] ackHMAC = in.readNBytes(hmacLength);
             System.out.println("\nAcknowledgment HMAC: " + Hex.toHexString(ackHMAC));
 
-            byte[] decryptedAckPayload = decryptWithPrivateKey(encryptedAckPayload, privateKey);
+            // byte[] decryptedAckPayload = decryptWithPrivateKey(encryptedAckPayload,
+            // privateKey);
+            byte[] decryptedAckPayload = decryptWithSharedKey(cipher, encryptedAckPayload, encryptionAlgorithm,
+                    encryptionKey, rawIV);
             String ackPayload = new String(decryptedAckPayload, StandardCharsets.UTF_8);
             System.out.println("\nDecrypted Acknowledgment Payload: " + ackPayload);
 
             System.out.println("\nAcknowledgment Signature Verified Successfully.");
 
-            if (!validateHMAC(PBEHkey, encryptedAckPayload, ackHMAC)) {
+            byte[] message5HMAC = null;
+            if (mac != null) {
+                message5HMAC = mac.doFinal(encryptedAckPayload);
+            } else {
+                message5HMAC = digest.digest(encryptedAckPayload);
+            }
+            message5HMAC = Hex.encode(message5HMAC);
+            System.out.println("computedHmac = " + Hex.toHexString(message5HMAC));
+            System.out.println("receivedHmac = " + Hex.toHexString(ackHMAC));
+
+            if (Hex.toHexString(message5HMAC).equals(Hex.toHexString(ackHMAC))) {
+                System.out.println("\nAcknowledgment HMAC Verified Successfully.");
+            } else {
                 throw new SecurityException("Acknowledgment HMAC Verification Failed.");
             }
+
+            /*
+             * if (!validateHMAC(PBEHkey, encryptedAckPayload, ackHMAC)) {
+             * throw new SecurityException("Acknowledgment HMAC Verification Failed.");
+             * }
+             */
             System.out.println("\nAcknowledgment HMAC Verified Successfully.");
 
             String[] ackData = ackPayload.split("\\|\\|");
@@ -238,13 +289,10 @@ public class ServerSHPPhase1 {
                 throw new SecurityException("Nonce5+1 mismatch in Acknowledgment.");
             }
 
-            
             System.out.println("\nAcknowledgment Nonce Verified Successfully.");
 
             System.out.println("\nMessage 5 Processed Successfully.");
 
-            this.mapCryptoConfig = parseConfigBytes(cryptoConfig);
-            System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -523,5 +571,44 @@ public class ServerSHPPhase1 {
 
         // The remaining bytes in both sections will be 0-filled by default
         return result;
+    }
+
+    public byte[] decryptWithSharedKey(Cipher cipher, byte[] data, String encryptionAlgorithm,
+            SecretKeySpec encryptionKey, String rawIV) throws Exception {
+        String[] cipherConf = encryptionAlgorithm.split("/");
+        AlgorithmParameterSpec params = null;
+        String paramType = cipherConf[1];
+        if (paramType.equals("GCM")) {
+            params = getGCMParams(rawIV);
+        } else {
+            params = getStandardParams(rawIV);
+        }
+        if (paramType.equals("ECB"))
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey);
+        else
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey, params);
+        return cipher.doFinal(data);
+    }
+
+    private AlgorithmParameterSpec getStandardParams(String rawIV) {
+        IvParameterSpec ivParameterSpec = new IvParameterSpec(hexStringToByteArray(rawIV));
+        return ivParameterSpec;
+    }
+
+    private GCMParameterSpec getGCMParams(String rawIV) {
+        byte[] iv = hexStringToByteArray(rawIV);
+        GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(128, iv);
+        return gcmParameterSpec;
+    }
+
+    public static byte[] hexStringToByteArray(String hex) {
+        int length = hex.length();
+        byte[] byteArray = new byte[(length / 2)];
+
+        for (int i = 0; i < length; i += 2) {
+            byteArray[i
+                    / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4) + Character.digit(hex.charAt(i + 1), 16));
+        }
+        return byteArray;
     }
 }

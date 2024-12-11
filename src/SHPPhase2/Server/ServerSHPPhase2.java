@@ -14,12 +14,16 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.security.Signature;
+import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
@@ -28,6 +32,7 @@ import java.util.Map;
 import java.util.Scanner;
 
 import javax.crypto.Cipher;
+import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
@@ -121,7 +126,7 @@ public class ServerSHPPhase2 {
             Key PBEHkey = derivePBEHKey(user.getPassword(), user.getSalt().getBytes(), nonce2AsInt);
 
             String ciphertext = Hex.toHexString(encryptedPassword);
-            
+
             String decryptedMsg = decryptPBEH(ciphertext, PBEHkey, user.getSalt().getBytes(), nonce2AsInt);
 
             System.out.println("Decrypted Message: " + decryptedMsg);
@@ -156,8 +161,8 @@ public class ServerSHPPhase2 {
             }
             System.out.println("Digital Signature verified successfully.");
 
-            String msgInHmac = getMsgInHmac3(filename, receivedUserID, nonce3Plus1, receivedNonce4, udpPort);
-            msgInHmac = msgInHmac + "||" + Hex.toHexString(ydhClient);
+            String msgInHmac = getMsgInHmac3(filename, receivedUserID, nonce3Plus1, receivedNonce4, udpPort,
+                    Hex.toHexString(ydhClient));
             System.out.println("Message in HMAC: " + msgInHmac);
 
             // Validate HMAC
@@ -179,26 +184,34 @@ public class ServerSHPPhase2 {
                     cryptoConfig);
             System.out.println("\nRequest Confirmation Data: " + Hex.toHexString(requestConfirmationData));
 
+            KeyPairGenerator keyGen = KeyPairGenerator.getInstance("DH", "BC");
+            keyGen.initialize(2048);
+            KeyPair serverPair = keyGen.generateKeyPair();
+            PrivateKey serverPrivKey = serverPair.getPrivate();
+            PublicKey serverPubKey = serverPair.getPublic();
+            byte[] ydhServer = serverPubKey.getEncoded();
+            byte[] ydhServerHeader = createHeader("ydhServer", ydhServer.length);
+
             // Encrypt the data using the client's public key
             byte[] encryptedData = encryptWithClientPublicKey(requestConfirmationData, clientPublicKey);
 
             // Prepare data for signing
             byte[] requestConfirmationDataSigning = createRequestConfirmationDataForSigning(requestConfirmation,
-                    receivedUserID, nonce4Plus1, nonce5, cryptoConfig);
+                    receivedUserID, nonce4Plus1, nonce5, cryptoConfig, ydhServer);
             // Sign the data
             PrivateKey privateKey = getPrivateKey(keyDetails.get("PrivateKey"));
             byte[] signatureData = sign(requestConfirmationDataSigning, privateKey);
 
-            // Prepare data for HMAC
-            byte[] requestConfirmationDataHmac = createRequestConfirmationDataForHmac(requestConfirmation, nonce4Plus1,
-                    cryptoConfig);
             // Generate the HMAC for integrity
-            byte[] hmac4Value = computeHMAC(requestConfirmationDataHmac, PBEHkey);
+            byte[] hmac4Value = computeHMAC(requestConfirmationDataSigning, PBEHkey);
 
             // Construct the final message
             out.write(createHeader("encryptedConfirmation", encryptedData.length));
             out.write(encryptedData); // Ekpubclient
             System.out.println("\nEncrypted Data: " + Hex.toHexString(encryptedData));
+            out.write(ydhServerHeader);
+            out.write(ydhServer);
+            System.out.println("\nYdhServer: " + Hex.toHexString(ydhServer));
             out.write(createHeader("signatureConfirmation", signatureData.length));
             out.write(signatureData); // DigitalSig
             System.out.println("\nSignature Data: " + Hex.toHexString(signatureData));
@@ -212,6 +225,34 @@ public class ServerSHPPhase2 {
 
             System.out.println("\n\nProcessing Message 5...");
 
+            this.mapCryptoConfig = parseConfigBytes(cryptoConfig);
+            System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
+
+            String encKey = mapCryptoConfig.get("SYMMETRIC_KEY");
+            String encryptionAlgorithm = mapCryptoConfig.get("CONFIDENTIALITY");
+            String integrity = mapCryptoConfig.get("INTEGRITY");
+            String rawIV = mapCryptoConfig.get("IV");
+            SecretKeySpec encryptionKey = new SecretKeySpec(hexStringToByteArray(encKey),
+                    encryptionAlgorithm.split("/")[0]);
+            Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
+            SecretKeySpec hmacKey = null;
+            Mac mac = null;
+            MessageDigest digest = null;
+            if (integrity.equals("HMAC")) {
+                String macAlgorithm = mapCryptoConfig.get("MAC");
+                String macKey = mapCryptoConfig.get("MACKEY");
+                hmacKey = new SecretKeySpec(hexStringToByteArray(macKey), macAlgorithm);
+                mac = Mac.getInstance(macAlgorithm);
+                mac.init(hmacKey);
+            } else if (integrity.equals("H")) {
+                try {
+                    String HAlgorithm = mapCryptoConfig.get("H");
+                    digest = MessageDigest.getInstance(HAlgorithm);
+                } catch (NoSuchAlgorithmException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+
             byte[] encryptedAckHeader = in.readNBytes(headerSize);
             int encryptedAckLength = nbrBytesToRead(encryptedAckHeader);
             byte[] encryptedAckPayload = in.readNBytes(encryptedAckLength);
@@ -222,15 +263,38 @@ public class ServerSHPPhase2 {
             byte[] ackHMAC = in.readNBytes(hmacLength);
             System.out.println("\nAcknowledgment HMAC: " + Hex.toHexString(ackHMAC));
 
-            byte[] decryptedAckPayload = decryptWithPrivateKey(encryptedAckPayload, privateKey);
+            // KeyAgreement serverKeyAgree = KeyAgreement.getInstance("DH", "BC");
+
+            // byte[] decryptedAckPayload = decryptWithPrivateKey(encryptedAckPayload,
+            // privateKey);
+            byte[] decryptedAckPayload = decryptWithSharedKey(cipher, encryptedAckPayload, encryptionAlgorithm,
+                    encryptionKey, rawIV);
             String ackPayload = new String(decryptedAckPayload, StandardCharsets.UTF_8);
             System.out.println("\nDecrypted Acknowledgment Payload: " + ackPayload);
 
             System.out.println("\nAcknowledgment Signature Verified Successfully.");
 
-            if (!validateHMAC(PBEHkey, encryptedAckPayload, ackHMAC)) {
+            byte[] message5HMAC = null;
+            if (mac != null) {
+                message5HMAC = mac.doFinal(encryptedAckPayload);
+            } else {
+                message5HMAC = digest.digest(encryptedAckPayload);
+            }
+            message5HMAC = Hex.encode(message5HMAC);
+            System.out.println("computedHmac = " + Hex.toHexString(message5HMAC));
+            System.out.println("receivedHmac = " + Hex.toHexString(ackHMAC));
+
+            if (Hex.toHexString(message5HMAC).equals(Hex.toHexString(ackHMAC))) {
+                System.out.println("\nAcknowledgment HMAC Verified Successfully.");
+            } else {
                 throw new SecurityException("Acknowledgment HMAC Verification Failed.");
             }
+
+            /*
+             * if (!validateHMAC(PBEHkey, encryptedAckPayload, ackHMAC)) {
+             * throw new SecurityException("Acknowledgment HMAC Verification Failed.");
+             * }
+             */
             System.out.println("\nAcknowledgment HMAC Verified Successfully.");
 
             String[] ackData = ackPayload.split("\\|\\|");
@@ -247,13 +311,9 @@ public class ServerSHPPhase2 {
                 throw new SecurityException("Nonce5+1 mismatch in Acknowledgment.");
             }
 
-            
             System.out.println("\nAcknowledgment Nonce Verified Successfully.");
 
             System.out.println("\nMessage 5 Processed Successfully.");
-
-            this.mapCryptoConfig = parseConfigBytes(cryptoConfig);
-            System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -289,11 +349,12 @@ public class ServerSHPPhase2 {
     private Map<String, String> parseConfigBytes(byte[] configBytes) {
         Map<String, String> config = new HashMap<>();
         String content = new String(configBytes, StandardCharsets.UTF_8);
-    
+
         // Split the content into lines
         String[] lines = content.split("\\r?\\n");
         for (String line : lines) {
-            if (line.trim().isEmpty()) continue; // Skip empty lines
+            if (line.trim().isEmpty())
+                continue; // Skip empty lines
             String[] parts = line.split(":", 2); // Split only at the first colon
             if (parts.length == 2) {
                 config.put(parts[0].trim(), parts[1].trim());
@@ -304,8 +365,9 @@ public class ServerSHPPhase2 {
         return config;
     }
 
-    private String getMsgInHmac3(String filename, String userId, String nonce3, String nonce4, String udp_port) {
-        return filename + "||" + userId + "||" + nonce3 + "||" + nonce4 + "||" + udp_port;
+    private String getMsgInHmac3(String filename, String userId, String nonce3, String nonce4, String udp_port,
+            String ydhClient) {
+        return filename + "||" + userId + "||" + nonce3 + "||" + nonce4 + "||" + udp_port + "||" + ydhClient;
     }
 
     private Map<String, String> getConfig() {
@@ -364,7 +426,6 @@ public class ServerSHPPhase2 {
         return keyDetails;
     }
 
-
     public static PublicKey getPublicKey(String publicKeyString) throws Exception {
         byte[] publicKeyBytes = Hex.decode(publicKeyString);
         X509EncodedKeySpec keySpec = new X509EncodedKeySpec(publicKeyBytes);
@@ -388,13 +449,13 @@ public class ServerSHPPhase2 {
 
     public static Key derivePBEHKey(String password, byte[] salt, int iterationCount) throws Exception {
         PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterationCount, 256);
-        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
+        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC", "BC");
         return factory.generateSecret(spec);
     }
 
     public static byte[] encryptPBEH(String plaintext, Key key, byte[] salt, int iterationCount) throws Exception {
-        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
-        PBEParameterSpec pbeSpec =new PBEParameterSpec(salt, iterationCount);
+        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC", "BC");
+        PBEParameterSpec pbeSpec = new PBEParameterSpec(salt, iterationCount);
         cipher.init(Cipher.ENCRYPT_MODE, key, pbeSpec);
         byte[] ciphertext = cipher.doFinal(plaintext.getBytes());
         System.out.println("Encrypting: " + plaintext);
@@ -403,8 +464,8 @@ public class ServerSHPPhase2 {
     }
 
     public static String decryptPBEH(String ciphertext, Key key, byte[] salt, int iterationCount) throws Exception {
-        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
-        PBEParameterSpec pbeSpec =new PBEParameterSpec(salt, iterationCount);
+        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC", "BC");
+        PBEParameterSpec pbeSpec = new PBEParameterSpec(salt, iterationCount);
         System.out.println("Decrypting: " + ciphertext);
         System.out.println("CipherText: " + Hex.decode(ciphertext));
         cipher.init(Cipher.DECRYPT_MODE, key, pbeSpec);
@@ -456,7 +517,6 @@ public class ServerSHPPhase2 {
         return Hex.encode(hmac);
     }
 
-
     public static boolean validateHMAC(Key key, byte[] message, byte[] receivedHMAC) throws Exception {
         byte[] keyEncoded = key.getEncoded();
         SecretKeySpec keySpec = new SecretKeySpec(keyEncoded, "HmacSHA256");
@@ -492,17 +552,10 @@ public class ServerSHPPhase2 {
     }
 
     private byte[] createRequestConfirmationDataForSigning(String requestConfirmation, String userId,
-            byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig) throws IOException {
+            byte[] nonce4Plus1, byte[] nonce5, byte[] cryptoConfig, byte[] ydhServer) throws IOException {
         String msg = requestConfirmation + "||" + userId + "||" + Hex.toHexString(nonce4Plus1) + "||"
-                + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig);
+                + Hex.toHexString(nonce5) + "||" + Hex.toHexString(cryptoConfig) + "||" + Hex.toHexString(ydhServer);
         System.out.println("\nRequestConfirmationDataForSigning = " + msg);
-        return msg.getBytes();
-    }
-
-    private byte[] createRequestConfirmationDataForHmac(String requestConfirmation, byte[] nonce4Plus1,
-            byte[] cryptoConfig) throws IOException {
-        String msg = requestConfirmation + "||" + Hex.toHexString(nonce4Plus1) + "||" + Hex.toHexString(cryptoConfig);
-        System.out.println("\nRequestConfirmationDataForHmac = " + msg);
         return msg.getBytes();
     }
 
@@ -532,5 +585,44 @@ public class ServerSHPPhase2 {
 
         // The remaining bytes in both sections will be 0-filled by default
         return result;
+    }
+
+    public byte[] decryptWithSharedKey(Cipher cipher, byte[] data, String encryptionAlgorithm,
+            SecretKeySpec encryptionKey, String rawIV) throws Exception {
+        String[] cipherConf = encryptionAlgorithm.split("/");
+        AlgorithmParameterSpec params = null;
+        String paramType = cipherConf[1];
+        if (paramType.equals("GCM")) {
+            params = getGCMParams(rawIV);
+        } else {
+            params = getStandardParams(rawIV);
+        }
+        if (paramType.equals("ECB"))
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey);
+        else
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey, params);
+        return cipher.doFinal(data);
+    }
+
+    private AlgorithmParameterSpec getStandardParams(String rawIV) {
+        IvParameterSpec ivParameterSpec = new IvParameterSpec(hexStringToByteArray(rawIV));
+        return ivParameterSpec;
+    }
+
+    private GCMParameterSpec getGCMParams(String rawIV) {
+        byte[] iv = hexStringToByteArray(rawIV);
+        GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(128, iv);
+        return gcmParameterSpec;
+    }
+
+    public static byte[] hexStringToByteArray(String hex) {
+        int length = hex.length();
+        byte[] byteArray = new byte[(length / 2)];
+
+        for (int i = 0; i < length; i += 2) {
+            byteArray[i
+                    / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4) + Character.digit(hex.charAt(i + 1), 16));
+        }
+        return byteArray;
     }
 }

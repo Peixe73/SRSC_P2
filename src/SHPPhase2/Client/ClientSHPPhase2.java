@@ -35,6 +35,7 @@ import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.DHParameterSpec;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
@@ -47,6 +48,7 @@ import org.bouncycastle.util.encoders.Hex;
 import SHPPhase2.Server.UserDatabase;
 import SHPPhase2.Server.UserDatabase.User;
 
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -54,7 +56,7 @@ import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-
+import java.math.BigInteger;
 import java.security.MessageDigest;
 
 public class ClientSHPPhase2 {
@@ -66,6 +68,16 @@ public class ClientSHPPhase2 {
     private int headerSize = 64;
     private int msgType3Size = 0;
     private int nonceSize = 16;
+    private static BigInteger g512 = new BigInteger(
+            "153d5d6172adb43045b68ae8e1de1070b6137005686d29d3d73a7"
+                    + "749199681ee5b212c9b96bfdcfa5b20cd5e3fd2044895d609cf9b"
+                    + "410b7a0f12ca1cb9a428cc",
+            16);
+    private static BigInteger p512 = new BigInteger(
+            "9494fec095f3b85ee286542b3836fc81a5dd0a0349b4c239dd387"
+                    + "44d488cf8e31db8bcb7d33b41abb9e5a33cca9144b1cef332c94b"
+                    + "f0573bf047a3aca98cdf3b",
+            16);
 
     public ClientSHPPhase2(String userID, String password, String server, int tcpPort, String fileName, String udp_port)
             throws Exception {
@@ -78,7 +90,8 @@ public class ClientSHPPhase2 {
         shpPhase2(userID, password, tcpPort, fileName, udp_port);
     }
 
-    private void shpPhase2(String userID, String password, int tcpPort, String fileName, String udp_port) throws Exception {
+    private void shpPhase2(String userID, String password, int tcpPort, String fileName, String udp_port)
+            throws Exception {
         Security.addProvider(new BouncyCastleProvider());
         this.keyDetails = readKeyDetails("SHPPhase2/Client/ClientEECKeyPair.sec");
         this.serverPublicDetails = readKeyDetails("SHPPhase2/Client/ServerEECPubKey.txt");
@@ -123,8 +136,9 @@ public class ClientSHPPhase2 {
         byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
         this.msgType3Size += encryptedPassword.length;
 
+        DHParameterSpec dhParams = new DHParameterSpec(p512, g512);
         KeyPairGenerator keyGen = KeyPairGenerator.getInstance("DH", "BC");
-        keyGen.initialize(2048);
+        keyGen.initialize(dhParams);
         KeyPair clientPair = keyGen.generateKeyPair();
         PrivateKey clientPrivKey = clientPair.getPrivate();
         PublicKey clientPubKey = clientPair.getPublic();
@@ -138,7 +152,6 @@ public class ClientSHPPhase2 {
         byte[] signature = sign(msgWithDH, privateKey);
         byte[] signatureHeader = createHeader("signature", signature.length);
         this.msgType3Size += signature.length;
-
 
         byte[] hmac = computeHMAC(msgWithDH.getBytes(), PBEHkey);
         byte[] hmacHeader = createHeader("hmac", hmac.length);
@@ -228,38 +241,70 @@ public class ClientSHPPhase2 {
         this.mapCryptoConfig = parseConfigBytes(decodedCryptoConfig);
         System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
 
-        //KeyAgreement clientKeyAgree = KeyAgreement.getInstance("DH", "BC");
-
         // Step 6.2: Encrypt the payload with the server's public key
-        //byte[] encryptedMessage5Payload = encryptWithClientPublicKey(message5Payload.getBytes(), publicKey);
-        String encKey = mapCryptoConfig.get("SYMMETRIC_KEY");
-		String encryptionAlgorithm = mapCryptoConfig.get("CONFIDENTIALITY");
-		String integrity = mapCryptoConfig.get("INTEGRITY");
-        String rawIV = mapCryptoConfig.get("IV");
-        SecretKeySpec encryptionKey = new SecretKeySpec(hexStringToByteArray(encKey), encryptionAlgorithm.split("/")[0]);
-		Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
+        // byte[] encryptedMessage5Payload =
+        // encryptWithClientPublicKey(message5Payload.getBytes(), publicKey);
+        /*
+         * String encKey = mapCryptoConfig.get("SYMMETRIC_KEY");
+         * String encryptionAlgorithm = mapCryptoConfig.get("CONFIDENTIALITY");
+         * String rawIV = mapCryptoConfig.get("IV");
+         * SecretKeySpec encryptionKey = new SecretKeySpec(hexStringToByteArray(encKey),
+         * encryptionAlgorithm.split("/")[0]);
+         * Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
+         */
+        String integrity = mapCryptoConfig.get("INTEGRITY");
         SecretKeySpec hmacKey = null;
         Mac mac = null;
         MessageDigest digest = null;
         if (integrity.equals("HMAC")) {
-			String macAlgorithm = mapCryptoConfig.get("MAC");
-			String macKey = mapCryptoConfig.get("MACKEY");
-			hmacKey = new SecretKeySpec(hexStringToByteArray(macKey), macAlgorithm);
-			mac = Mac.getInstance(macAlgorithm);
-			mac.init(hmacKey);
-		} else if (integrity.equals("H")) {
-			try {
-				String HAlgorithm = mapCryptoConfig.get("H");
-				digest = MessageDigest.getInstance(HAlgorithm);
-			} catch (NoSuchAlgorithmException e) {
-				throw new RuntimeException(e);
-			}
-		}
-        byte[] encryptedMessage5Payload = encryptWithSharedKey(cipher, message5Payload.getBytes(), encryptionAlgorithm, encryptionKey, rawIV);
+            String macAlgorithm = mapCryptoConfig.get("MAC");
+            String macKey = mapCryptoConfig.get("MACKEY");
+            hmacKey = new SecretKeySpec(hexStringToByteArray(macKey), macAlgorithm);
+            mac = Mac.getInstance(macAlgorithm);
+            mac.init(hmacKey);
+        } else if (integrity.equals("H")) {
+            try {
+                String HAlgorithm = mapCryptoConfig.get("H");
+                digest = MessageDigest.getInstance(HAlgorithm);
+            } catch (NoSuchAlgorithmException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        /*
+         * byte[] encryptedMessage5Payload = encryptWithSharedKey(cipher,
+         * message5Payload.getBytes(), encryptionAlgorithm, encryptionKey, rawIV);
+         * byte[] encryptedPayloadHeader = createHeader("encryptedPayload",
+         * encryptedMessage5Payload.length);
+         */
+        KeyAgreement clientKeyAgree = KeyAgreement.getInstance("DH", "BC");
+        KeyFactory keyFactory = KeyFactory.getInstance("DH", "BC");
+        X509EncodedKeySpec keySpec = new X509EncodedKeySpec(ydhServer);
+        PublicKey serverPubKeyRestored = keyFactory.generatePublic(keySpec);
+        clientKeyAgree.init(clientPrivKey);
+        clientKeyAgree.doPhase(serverPubKeyRestored, true);
+        byte[] clientShared = null;
+        if (mac != null) {
+            clientShared = mac.doFinal(clientKeyAgree.generateSecret());
+        } else {
+            clientShared = digest.digest(clientKeyAgree.generateSecret());
+        }
+
+        int keyLength = 32;
+        int ivLength = 16;
+        byte[] encryptionKeyBytes = Arrays.copyOfRange(clientShared, 0, keyLength);
+        byte[] ivBytes = Arrays.copyOfRange(clientShared, keyLength, keyLength + ivLength);
+
+        SecretKeySpec encryptionKey = new SecretKeySpec(encryptionKeyBytes, "AES");
+        IvParameterSpec ivSpec = new IvParameterSpec(ivBytes);
+
+        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding", "BC");
+        cipher.init(Cipher.ENCRYPT_MODE, encryptionKey, ivSpec);
+        byte[] encryptedMessage5Payload = cipher.doFinal(message5Payload.getBytes());
         byte[] encryptedPayloadHeader = createHeader("encryptedPayload", encryptedMessage5Payload.length);
 
         // Step 6.3: Generate HMAC for the encrypted payload
-        //byte[] message5HMAC = computeHMAC(encryptedMessage5Payload, PBEHkey);
+        // byte[] message5HMAC = computeHMAC(encryptedMessage5Payload, PBEHkey);
         byte[] message5HMAC = null;
         if (mac != null) {
             message5HMAC = mac.doFinal(encryptedMessage5Payload);
@@ -290,11 +335,12 @@ public class ClientSHPPhase2 {
     private Map<String, String> parseConfigBytes(byte[] configBytes) {
         Map<String, String> config = new HashMap<>();
         String content = new String(configBytes, StandardCharsets.UTF_8);
-    
+
         // Split the content into lines
         String[] lines = content.split("\\r?\\n");
         for (String line : lines) {
-            if (line.trim().isEmpty()) continue; // Skip empty lines
+            if (line.trim().isEmpty())
+                continue; // Skip empty lines
             String[] parts = line.split(":", 2); // Split only at the first colon
             if (parts.length == 2) {
                 config.put(parts[0].trim(), parts[1].trim());
@@ -325,19 +371,19 @@ public class ClientSHPPhase2 {
         return sig.verify(Hex.decode(signature));
     }
 
-    private byte[] passwordBasedEncryption(String msg, Key key,  byte[] salt, int iterationCount) throws Exception {
+    private byte[] passwordBasedEncryption(String msg, Key key, byte[] salt, int iterationCount) throws Exception {
         return encryptPBEH(msg, key, salt, iterationCount);
     }
 
     public static Key derivePBEHKey(String password, byte[] salt, int iterationCount) throws Exception {
         PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterationCount, 256);
-        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
+        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC", "BC");
         return factory.generateSecret(spec);
     }
 
     public static byte[] encryptPBEH(String plaintext, Key key, byte[] salt, int iterationCount) throws Exception {
-        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
-        PBEParameterSpec pbeSpec =new PBEParameterSpec(salt, iterationCount);
+        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC", "BC");
+        PBEParameterSpec pbeSpec = new PBEParameterSpec(salt, iterationCount);
         cipher.init(Cipher.ENCRYPT_MODE, key, pbeSpec);
         byte[] ciphertext = cipher.doFinal(plaintext.getBytes());
         System.out.println("Encrypting: " + plaintext);
@@ -346,8 +392,8 @@ public class ClientSHPPhase2 {
     }
 
     public static String decryptPBEH(String ciphertext, Key key, byte[] salt, int iterationCount) throws Exception {
-        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC","BC");
-        PBEParameterSpec pbeSpec =new PBEParameterSpec(salt, iterationCount);
+        Cipher cipher = Cipher.getInstance("PBEWITHSHA256AND192BITAES-CBC-BC", "BC");
+        PBEParameterSpec pbeSpec = new PBEParameterSpec(salt, iterationCount);
         System.out.println("Decrypting: " + ciphertext);
         System.out.println("CipherText: " + Hex.decode(ciphertext));
         cipher.init(Cipher.DECRYPT_MODE, key, pbeSpec);
@@ -504,7 +550,8 @@ public class ClientSHPPhase2 {
         return byteArrayToInt(intBytes);
     }
 
-    public byte[] encryptWithSharedKey(Cipher cipher, byte[] data, String encryptionAlgorithm, SecretKeySpec encryptionKey, String rawIV) throws Exception {
+    public byte[] encryptWithSharedKey(Cipher cipher, byte[] data, String encryptionAlgorithm,
+            SecretKeySpec encryptionKey, String rawIV) throws Exception {
         String[] cipherConf = encryptionAlgorithm.split("/");
         AlgorithmParameterSpec params = null;
         String paramType = cipherConf[1];
@@ -520,26 +567,26 @@ public class ClientSHPPhase2 {
         return cipher.doFinal(data);
     }
 
-	private AlgorithmParameterSpec getStandardParams(String rawIV) {
-		IvParameterSpec ivParameterSpec = new IvParameterSpec(hexStringToByteArray(rawIV));
-		return ivParameterSpec;
-	}
+    private AlgorithmParameterSpec getStandardParams(String rawIV) {
+        IvParameterSpec ivParameterSpec = new IvParameterSpec(hexStringToByteArray(rawIV));
+        return ivParameterSpec;
+    }
 
-	private GCMParameterSpec getGCMParams(String rawIV) {
-		byte[] iv = hexStringToByteArray(rawIV);
-		GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(128, iv);
-		return gcmParameterSpec;
-	}
+    private GCMParameterSpec getGCMParams(String rawIV) {
+        byte[] iv = hexStringToByteArray(rawIV);
+        GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(128, iv);
+        return gcmParameterSpec;
+    }
 
     public static byte[] hexStringToByteArray(String hex) {
-		int length = hex.length();
-		byte[] byteArray = new byte[(length / 2)];
+        int length = hex.length();
+        byte[] byteArray = new byte[(length / 2)];
 
-		for (int i = 0; i < length; i += 2) {
-			byteArray[i
-					/ 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4) + Character.digit(hex.charAt(i + 1), 16));
-		}
-		return byteArray;
-	}
+        for (int i = 0; i < length; i += 2) {
+            byteArray[i
+                    / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4) + Character.digit(hex.charAt(i + 1), 16));
+        }
+        return byteArray;
+    }
 
 }

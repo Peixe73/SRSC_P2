@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
@@ -26,6 +27,7 @@ import java.security.Signature;
 import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -36,6 +38,7 @@ import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.DHParameterSpec;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
@@ -57,6 +60,16 @@ public class ServerSHPPhase2 {
     private String filename = "";
     private int tcpPort;
     private String udpPort;
+    private static BigInteger g512 = new BigInteger(
+            "153d5d6172adb43045b68ae8e1de1070b6137005686d29d3d73a7"
+                    + "749199681ee5b212c9b96bfdcfa5b20cd5e3fd2044895d609cf9b"
+                    + "410b7a0f12ca1cb9a428cc",
+            16);
+    private static BigInteger p512 = new BigInteger(
+            "9494fec095f3b85ee286542b3836fc81a5dd0a0349b4c239dd387"
+                    + "44d488cf8e31db8bcb7d33b41abb9e5a33cca9144b1cef332c94b"
+                    + "f0573bf047a3aca98cdf3b",
+            16);
 
     public ServerSHPPhase2(int tcpPort) {
         try {
@@ -184,8 +197,9 @@ public class ServerSHPPhase2 {
                     cryptoConfig);
             System.out.println("\nRequest Confirmation Data: " + Hex.toHexString(requestConfirmationData));
 
+            DHParameterSpec dhParams = new DHParameterSpec(p512, g512);
             KeyPairGenerator keyGen = KeyPairGenerator.getInstance("DH", "BC");
-            keyGen.initialize(2048);
+            keyGen.initialize(dhParams);
             KeyPair serverPair = keyGen.generateKeyPair();
             PrivateKey serverPrivKey = serverPair.getPrivate();
             PublicKey serverPubKey = serverPair.getPublic();
@@ -228,13 +242,9 @@ public class ServerSHPPhase2 {
             this.mapCryptoConfig = parseConfigBytes(cryptoConfig);
             System.out.println("\nCrypto Config: " + this.mapCryptoConfig);
 
-            String encKey = mapCryptoConfig.get("SYMMETRIC_KEY");
             String encryptionAlgorithm = mapCryptoConfig.get("CONFIDENTIALITY");
             String integrity = mapCryptoConfig.get("INTEGRITY");
-            String rawIV = mapCryptoConfig.get("IV");
-            SecretKeySpec encryptionKey = new SecretKeySpec(hexStringToByteArray(encKey),
-                    encryptionAlgorithm.split("/")[0]);
-            Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
+            //Cipher cipher = Cipher.getInstance(encryptionAlgorithm, "BC");
             SecretKeySpec hmacKey = null;
             Mac mac = null;
             MessageDigest digest = null;
@@ -263,13 +273,39 @@ public class ServerSHPPhase2 {
             byte[] ackHMAC = in.readNBytes(hmacLength);
             System.out.println("\nAcknowledgment HMAC: " + Hex.toHexString(ackHMAC));
 
-            // KeyAgreement serverKeyAgree = KeyAgreement.getInstance("DH", "BC");
+            KeyAgreement serverKeyAgree = KeyAgreement.getInstance("DH", "BC");
+            KeyFactory keyFactory = KeyFactory.getInstance("DH", "BC");
+            X509EncodedKeySpec keySpec = new X509EncodedKeySpec(ydhClient);
+            PublicKey clientPubKeyRestored = keyFactory.generatePublic(keySpec);
+            serverKeyAgree.init(serverPrivKey);
+            serverKeyAgree.doPhase(clientPubKeyRestored, true);
+            byte[] serverShared = null;
+            if (mac != null) {
+                serverShared = mac.doFinal(serverKeyAgree.generateSecret());
+            } else {
+                serverShared = digest.digest(serverKeyAgree.generateSecret());
+            }
 
-            // byte[] decryptedAckPayload = decryptWithPrivateKey(encryptedAckPayload,
-            // privateKey);
+            int keyLength = 32;
+            int ivLength = 16;
+            byte[] encryptionKeyBytes = Arrays.copyOfRange(serverShared, 0, keyLength);
+            byte[] ivBytes = Arrays.copyOfRange(serverShared, keyLength, keyLength + ivLength);
+            //SecretKeySpec encryptionKey = new SecretKeySpec((serverShared),
+            //        encryptionAlgorithm.split("/")[0]);
+
+            SecretKeySpec encryptionKey = new SecretKeySpec(encryptionKeyBytes, "AES");
+            IvParameterSpec ivSpec = new IvParameterSpec(ivBytes);
+
+            Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding", "BC");
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey, ivSpec);
+            String ackPayload = new String(cipher.doFinal(encryptedAckPayload));
+
+            /*
             byte[] decryptedAckPayload = decryptWithSharedKey(cipher, encryptedAckPayload, encryptionAlgorithm,
-                    encryptionKey, rawIV);
+                    encryptionKey, rawIVS);
             String ackPayload = new String(decryptedAckPayload, StandardCharsets.UTF_8);
+            ackPayload = Hex.toHexString(decryptedAckPayload);
+            */
             System.out.println("\nDecrypted Acknowledgment Payload: " + ackPayload);
 
             System.out.println("\nAcknowledgment Signature Verified Successfully.");

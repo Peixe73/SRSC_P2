@@ -65,7 +65,7 @@ public class ClientSHPPhase2 {
     private Map<String, String> serverPublicDetails;
     private Map<String, String> mapCryptoConfig;
     private int sequenceNumber = 0; // Used to track message sequence
-    private int headerSize = 64;
+    private int headerSize = 32;
     private int msgType3Size = 0;
     private int nonceSize = 16;
     private static BigInteger g512 = new BigInteger(
@@ -133,7 +133,7 @@ public class ClientSHPPhase2 {
         Key PBEHkey = derivePBEHKey(u.getPassword(), u.getSalt().getBytes(), nonce2AsInt);
 
         byte[] encryptedPassword = passwordBasedEncryption(msg, PBEHkey, u.getSalt().getBytes(), nonce2AsInt);
-        byte[] encryptedPasswordHeader = createHeader("encryptedPassword", encryptedPassword.length);
+        byte[] encryptedPasswordHeader = createHeader(encryptedPassword.length);
         this.msgType3Size += encryptedPassword.length;
 
         DHParameterSpec dhParams = new DHParameterSpec(p512, g512);
@@ -143,18 +143,18 @@ public class ClientSHPPhase2 {
         PrivateKey clientPrivKey = clientPair.getPrivate();
         PublicKey clientPubKey = clientPair.getPublic();
         byte[] ydhClient = clientPubKey.getEncoded();
-        byte[] ydhClientHeader = createHeader("ydhClient", ydhClient.length);
+        byte[] ydhClientHeader = createHeader(ydhClient.length);
         this.msgType3Size += ydhClient.length;
 
         String msgWithDH = msg + "||" + Hex.toHexString(ydhClient);
         System.out.println("\nMsgWithDH: " + msgWithDH);
 
         byte[] signature = sign(msgWithDH, privateKey);
-        byte[] signatureHeader = createHeader("signature", signature.length);
+        byte[] signatureHeader = createHeader(signature.length);
         this.msgType3Size += signature.length;
 
         byte[] hmac = computeHMAC(msgWithDH.getBytes(), PBEHkey);
-        byte[] hmacHeader = createHeader("hmac", hmac.length);
+        byte[] hmacHeader = createHeader(hmac.length);
         this.msgType3Size += hmac.length;
 
         System.out.println("\nEncrypted Password Header: " + Hex.toHexString(encryptedPasswordHeader));
@@ -301,7 +301,7 @@ public class ClientSHPPhase2 {
         Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding", "BC");
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey, ivSpec);
         byte[] encryptedMessage5Payload = cipher.doFinal(message5Payload.getBytes());
-        byte[] encryptedPayloadHeader = createHeader("encryptedPayload", encryptedMessage5Payload.length);
+        byte[] encryptedPayloadHeader = createHeader(encryptedMessage5Payload.length);
 
         // Step 6.3: Generate HMAC for the encrypted payload
         // byte[] message5HMAC = computeHMAC(encryptedMessage5Payload, PBEHkey);
@@ -312,7 +312,7 @@ public class ClientSHPPhase2 {
             message5HMAC = digest.digest(encryptedMessage5Payload);
         }
         message5HMAC = Hex.encode(message5HMAC);
-        byte[] hmacHeaderSyncronization = createHeader("hmac", message5HMAC.length);
+        byte[] hmacHeaderSyncronization = createHeader(message5HMAC.length);
 
         // Step 6.4: Send Message 5
         System.out.println("\nEncrypted Payload Header: " + Hex.toHexString(encryptedPayloadHeader));
@@ -522,18 +522,26 @@ public class ClientSHPPhase2 {
         return keyDetails;
     }
 
-    private byte[] createHeader(String str, int len) {
+    private byte[] createHeader(int len) {
         // Ensure the string fits in 32 bytes
+        /*
         byte[] stringBytes = str.getBytes(StandardCharsets.UTF_8);
         if (stringBytes.length > headerSize / 2) {
-            throw new IllegalArgumentException("String is too long to fit in 32 bytes");
+            throw new IllegalArgumentException("String is too long to fit in 16 bytes");
         }
+        */
 
-        // Create a byte array of length 64
+        String version = "0001";
+        String protocolRelease = "0002";
+        String msgType = "type0001";
+
+        // Create a byte array of length 32
         byte[] result = new byte[headerSize];
 
-        // Copy the string bytes into the first 32 bytes
-        System.arraycopy(stringBytes, 0, result, 0, stringBytes.length);
+        // Copy the string bytes into the first 16 bytes
+        System.arraycopy(version.getBytes(), 0, result, 0, 4);
+        System.arraycopy(protocolRelease.getBytes(), 0, result, 4, 4);
+        System.arraycopy(msgType.getBytes(), 0, result, 8, 8);
 
         // Convert the integer to 4 bytes and put it in the second half
         byte[] intBytes = intToByteArray(len);

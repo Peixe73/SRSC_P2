@@ -53,7 +53,7 @@ import SHPPhase2.Server.UserDatabase.User;
 
 public class ServerSHPPhase2 {
 
-    private int headerSize = 64;
+    private int headerSize = 32;
     private int nonceSize = 16;
     private Map<String, String> keyDetails;
     private Map<String, String> mapCryptoConfig;
@@ -204,7 +204,7 @@ public class ServerSHPPhase2 {
             PrivateKey serverPrivKey = serverPair.getPrivate();
             PublicKey serverPubKey = serverPair.getPublic();
             byte[] ydhServer = serverPubKey.getEncoded();
-            byte[] ydhServerHeader = createHeader("ydhServer", ydhServer.length);
+            byte[] ydhServerHeader = createHeader(ydhServer.length);
 
             // Encrypt the data using the client's public key
             byte[] encryptedData = encryptWithClientPublicKey(requestConfirmationData, clientPublicKey);
@@ -220,16 +220,16 @@ public class ServerSHPPhase2 {
             byte[] hmac4Value = computeHMAC(requestConfirmationDataSigning, PBEHkey);
 
             // Construct the final message
-            out.write(createHeader("encryptedConfirmation", encryptedData.length));
+            out.write(createHeader(encryptedData.length));
             out.write(encryptedData); // Ekpubclient
             System.out.println("\nEncrypted Data: " + Hex.toHexString(encryptedData));
             out.write(ydhServerHeader);
             out.write(ydhServer);
             System.out.println("\nYdhServer: " + Hex.toHexString(ydhServer));
-            out.write(createHeader("signatureConfirmation", signatureData.length));
+            out.write(createHeader(signatureData.length));
             out.write(signatureData); // DigitalSig
             System.out.println("\nSignature Data: " + Hex.toHexString(signatureData));
-            out.write(createHeader("hmacConfirmation", hmac4Value.length));
+            out.write(createHeader(hmac4Value.length));
             out.write(hmac4Value); // HMACkmac
             System.out.println("\nHMAC Data: " + Hex.toHexString(hmac4Value));
 
@@ -602,18 +602,26 @@ public class ServerSHPPhase2 {
         return Hex.encode(signature.sign());
     }
 
-    private byte[] createHeader(String str, int len) {
+    private byte[] createHeader(int len) {
         // Ensure the string fits in 32 bytes
+        /*
         byte[] stringBytes = str.getBytes(StandardCharsets.UTF_8);
         if (stringBytes.length > headerSize / 2) {
-            throw new IllegalArgumentException("String is too long to fit in 32 bytes");
+            throw new IllegalArgumentException("String is too long to fit in 16 bytes");
         }
+        */
 
-        // Create a byte array of length 64
+        String version = "0001";
+        String protocolRelease = "0002";
+        String msgType = "type0001";
+
+        // Create a byte array of length 32
         byte[] result = new byte[headerSize];
 
-        // Copy the string bytes into the first 32 bytes
-        System.arraycopy(stringBytes, 0, result, 0, stringBytes.length);
+        // Copy the string bytes into the first 16 bytes
+        System.arraycopy(version.getBytes(), 0, result, 0, 4);
+        System.arraycopy(protocolRelease.getBytes(), 0, result, 4, 4);
+        System.arraycopy(msgType.getBytes(), 0, result, 8, 8);
 
         // Convert the integer to 4 bytes and put it in the second half
         byte[] intBytes = intToByteArray(len);

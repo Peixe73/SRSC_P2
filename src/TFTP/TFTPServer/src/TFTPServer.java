@@ -5,6 +5,7 @@ import java.io.*;
 import java.util.*;
 
 import SHPPhase1.Server.ServerSHPPhase1;
+import SHPPhase2.Server.ServerSHPPhase2;
 import SecureTransmission.DSTPSocket;
 import TFTP.TFTPServer.src.TFTPpacket;
 
@@ -13,7 +14,7 @@ public class TFTPServer {
 	public static void main(String argv[]) throws Exception {
 		try {
 			//use port 6973
-			ServerSHPPhase1 server = new ServerSHPPhase1(Integer.parseInt(argv[0]));
+			ServerSHPPhase2 server = new ServerSHPPhase2(Integer.parseInt(argv[0]));
 			SocketAddress sa = new InetSocketAddress(6973);
 			DSTPSocket sock = new DSTPSocket(server.getCryptoConfig(), sa);
 			System.out.println("Server Ready.  Port:  " + sock.getLocalPort());

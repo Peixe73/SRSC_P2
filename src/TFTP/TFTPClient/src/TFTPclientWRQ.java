@@ -5,6 +5,7 @@ import java.io.*;
 import java.util.*;
 
 import SHPPhase1.Client.ClientSHPPhase1;
+import SHPPhase2.Client.ClientSHPPhase2;
 import SecureTransmission.DSTPSocket;
 
 
@@ -18,7 +19,7 @@ class TFTPclientWRQ {
 		dataMode = mode;
 		try {
 			// Create socket and open output file
-			ClientSHPPhase1 client = new ClientSHPPhase1(username, password, Integer.parseInt(tcpPort), fileName, ip.getHostAddress());
+			ClientSHPPhase2 client = new ClientSHPPhase2(username, password, Integer.parseInt(tcpPort), fileName, ip.getHostAddress());
 			DSTPSocket sock = new DSTPSocket(client.getCryptoConfig());
 			sock.setSoTimeout(2000);
 			int timeoutLimit = 5;
